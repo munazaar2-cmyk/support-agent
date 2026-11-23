@@ -1,6 +1,6 @@
 # SaaS Support Agent — Project Specification
 
-Status: **planned, not built.** This document is the source of truth. No application code exists yet.
+Status: **Step 1 docs done; Step 2 monorepo scaffolded.** This document is the source of truth. No product features (tools, agent, policy engine, schema) are built yet.
 
 ## Product
 
@@ -37,12 +37,12 @@ Every capability is a typed tool. The built-in agent, the dashboard, and custome
 
 pnpm TypeScript monorepo. All items below are **planned, not built**.
 
-- `packages/core` — types, state machine, policy engine, tool registry (planned, not built)
-- `packages/db` — Postgres, migrations, RLS, pgvector (planned, not built)
-- `packages/agent` — Gemini agent loop (planned, not built)
-- `packages/mcp` — MCP server over Streamable HTTP, one Server per session (planned, not built)
-- `packages/executors` — Stripe and app-API behind an interface (planned, not built)
-- `apps/api` — Express, pg-boss jobs (planned, not built)
+- `packages/core` — types, state machine, policy engine, tool registry (scaffolded: env + logger only)
+- `packages/db` — Postgres, migrations, RLS, pgvector (scaffolded: pool + checkConnection only)
+- `packages/agent` — Gemini agent loop (scaffolded placeholder only)
+- `packages/mcp` — MCP server over Streamable HTTP, one Server per session (scaffolded placeholder only)
+- `packages/executors` — Stripe and app-API behind an interface (scaffolded placeholder only)
+- `apps/api` — Express, pg-boss jobs (scaffolded: /health + graceful shutdown only)
 - `apps/dashboard` — Next.js, later (planned, not built)
 
 ## The 7 tools

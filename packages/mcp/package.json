@@ -1,0 +1,22 @@
+{
+  "name": "@support-agent/mcp",
+  "private": true,
+  "version": "0.1.0",
+  "description": "MCP server over Streamable HTTP scaffold (planned, not built)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": "./src/index.ts"
+    }
+  },
+  "main": "./src/index.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@support-agent/core": "workspace:*",
+    "@support-agent/db": "workspace:*"
+  }
+}

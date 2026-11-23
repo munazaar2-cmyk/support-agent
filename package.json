@@ -1,0 +1,32 @@
+{
+  "name": "@support-agent/repo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "SaaS Support Agent — pnpm TypeScript monorepo scaffold",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "pnpm -r run build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "format": "prettier --write .",
+    "dev": "pnpm --filter @support-agent/api dev",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.21.0",
+    "prettier": "^3.5.3",
+    "typescript": "~5.7.3",
+    "typescript-eslint": "^8.33.0",
+    "vitest": "^2.1.9"
+  },
+  "pnpm": {
+    "approvedBuilds": ["esbuild"]
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "@support-agent/core",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Shared types, env validation, and logging for SaaS Support Agent",
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": "./src/index.ts"
+    }
+  },
+  "main": "./src/index.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "pino": "^9.8.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "vitest": "^2.1.9"
+  }
+}

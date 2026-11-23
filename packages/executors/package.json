@@ -1,0 +1,21 @@
+{
+  "name": "@support-agent/executors",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Stripe and app-API executors behind an interface scaffold (planned, not built)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": "./src/index.ts"
+    }
+  },
+  "main": "./src/index.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@support-agent/core": "workspace:*"
+  }
+}

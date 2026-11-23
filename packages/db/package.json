@@ -1,0 +1,26 @@
+{
+  "name": "@support-agent/db",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Postgres connection pool for SaaS Support Agent",
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": "./src/index.ts"
+    }
+  },
+  "main": "./src/index.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@support-agent/core": "workspace:*",
+    "pg": "^8.15.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.0",
+    "vitest": "^2.1.9"
+  }
+}
