@@ -9,7 +9,7 @@ const server = app.listen(port, () => {
 
 async function stop(signal: string): Promise<void> {
   console.log(`received ${signal}, shutting down`);
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await new Promise<void>(resolve => server.close(() => resolve()));
   process.exit(0);
 }
 

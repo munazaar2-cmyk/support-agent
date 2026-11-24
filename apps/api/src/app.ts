@@ -20,9 +20,8 @@ export function createApp(): Express {
 
   app.use((req, res, next) => {
     const id =
-      (typeof req.headers['x-request-id'] === 'string'
-        ? req.headers['x-request-id']
-        : undefined) ?? crypto.randomUUID();
+      (typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'] : undefined) ??
+      crypto.randomUUID();
     res.setHeader('X-Request-Id', id);
     next();
   });

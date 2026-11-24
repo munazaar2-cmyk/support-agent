@@ -24,6 +24,31 @@ describe('loadEnv', () => {
     expect(env.LOG_LEVEL).toBe('silent');
   });
 
+  it('accepts optional Supabase and test database variables', () => {
+    vi.stubEnv('TEST_DATABASE_URL', 'postgresql://localhost:5432/test');
+    vi.stubEnv('SUPABASE_URL', 'https://example.supabase.co');
+    vi.stubEnv('SUPABASE_ANON_KEY', 'anon-key');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role-key');
+    const env = loadEnv();
+    expect(env.TEST_DATABASE_URL).toBe('postgresql://localhost:5432/test');
+    expect(env.SUPABASE_URL).toBe('https://example.supabase.co');
+    expect(env.SUPABASE_ANON_KEY).toBe('anon-key');
+    expect(env.SUPABASE_SERVICE_ROLE_KEY).toBe('service-role-key');
+  });
+
+  it('omits optional Supabase variables when not set', () => {
+    vi.unstubAllEnvs();
+    vi.stubEnv('NODE_ENV', 'test');
+    vi.stubEnv('PORT', '3333');
+    vi.stubEnv('DATABASE_URL', 'postgresql://localhost:5432/test');
+    vi.stubEnv('LOG_LEVEL', 'silent');
+    const env = loadEnv();
+    expect(env.TEST_DATABASE_URL).toBeUndefined();
+    expect(env.SUPABASE_URL).toBeUndefined();
+    expect(env.SUPABASE_ANON_KEY).toBeUndefined();
+    expect(env.SUPABASE_SERVICE_ROLE_KEY).toBeUndefined();
+  });
+
   it('throws a clear message naming the missing required variable', () => {
     vi.unstubAllEnvs();
     vi.stubEnv('NODE_ENV', 'test');

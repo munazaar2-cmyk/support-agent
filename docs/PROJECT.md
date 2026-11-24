@@ -35,27 +35,27 @@ Every capability is a typed tool. The built-in agent, the dashboard, and custome
 
 ## Planned architecture
 
-pnpm TypeScript monorepo. All items below are **planned, not built**.
+pnpm TypeScript monorepo.
 
-- `packages/core` — types, state machine, policy engine, tool registry (scaffolded: env + logger only)
-- `packages/db` — Postgres, migrations, RLS, pgvector (scaffolded: pool + checkConnection only)
-- `packages/agent` — Gemini agent loop (scaffolded placeholder only)
-- `packages/mcp` — MCP server over Streamable HTTP, one Server per session (scaffolded placeholder only)
-- `packages/executors` — Stripe and app-API behind an interface (scaffolded placeholder only)
-- `apps/api` — Express, pg-boss jobs (scaffolded: /health + graceful shutdown only)
-- `apps/dashboard` — Next.js, later (planned, not built)
+- `packages/core` — types, state machine, policy engine, tool registry (**scaffolded**: env validation + pino logger only)
+- `packages/db` — Postgres, migrations, RLS, pgvector (**scaffolded**: pg pool + checkConnection + test-database guard only; no schema/migrations yet)
+- `packages/agent` — Gemini agent loop (**scaffolded placeholder only**)
+- `packages/mcp` — MCP server over Streamable HTTP, one Server per session (**scaffolded placeholder only**)
+- `packages/executors` — Stripe and app-API behind an interface (**scaffolded placeholder only**)
+- `apps/api` — Express, pg-boss jobs (**scaffolded**: /health + graceful shutdown only)
+- `apps/dashboard` — Next.js, later (**planned, not built**; not created yet)
 
 ## The 7 tools
 
-| Tool | Access | Purpose |
-|------|--------|---------|
-| `search_docs` | Read | Searches the company's help center and docs |
-| `get_account_status` | Read | Plan, usage and payment state for one customer |
-| `list_tickets` | Read | Tickets with status and tag |
-| `get_policy` | Read | Reads the current policy for the tenant |
-| `read_audit_log` | Read | Actions with tool calls and the policy line used |
-| `propose_action` | Write (queued for approval) | Proposes a reset, plan change, refund or cancellation with its reason |
-| `approve_action` | Write (needs approver key) | Approves or rejects a queued action |
+| Tool                 | Access                      | Purpose                                                               |
+| -------------------- | --------------------------- | --------------------------------------------------------------------- |
+| `search_docs`        | Read                        | Searches the company's help center and docs                           |
+| `get_account_status` | Read                        | Plan, usage and payment state for one customer                        |
+| `list_tickets`       | Read                        | Tickets with status and tag                                           |
+| `get_policy`         | Read                        | Reads the current policy for the tenant                               |
+| `read_audit_log`     | Read                        | Actions with tool calls and the policy line used                      |
+| `propose_action`     | Write (queued for approval) | Proposes a reset, plan change, refund or cancellation with its reason |
+| `approve_action`     | Write (needs approver key)  | Approves or rejects a queued action                                   |
 
 ## Policy engine
 
@@ -78,3 +78,7 @@ Policy is plain-English text, versioned per tenant, turned into typed rules: con
 - Which Gemini Flash model name to use (verify the current one)
 - What counts as a resolved ticket for billing
 - Which helpdesk to integrate first
+
+## Next step (Step 3)
+
+Database schema: Postgres tables, migrations, row-level security (RLS), and pgvector extension. Create tables for tenants, tickets, accounts, actions, and audit log. Add RLS policies enforcing strict multi-tenancy. Add pgvector extension setup for future docs ingestion. Integration tests against the real test database (CI provides a pgvector service container).

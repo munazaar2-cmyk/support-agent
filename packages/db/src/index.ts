@@ -1,1 +1,2 @@
-export { pool, checkConnection } from './pool.ts';
+export { checkConnection, resetPool } from './pool.ts';
+export { assertTestDatabase } from './guard.ts';
