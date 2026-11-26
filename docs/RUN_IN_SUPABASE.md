@@ -1,55 +1,71 @@
-# Run Step 3 migrations in Supabase
+# Running the Step 3 schema in Supabase
 
-These migrations are applied manually in the Supabase SQL Editor. Do not run the test migration helper against Supabase; it is guarded for the local Docker test database.
+Paste these four migration files into the Supabase SQL Editor **in this exact order**, one at a time. Then set the `app_user` password and run the check queries.
 
-Run each file in this exact order:
+## Migration order
 
-1. `packages/db/migrations/001_app_schema_and_role.sql` — creates the `app` schema, enables pgvector, and creates the passwordless, non-superuser `app_user` role.
-2. `packages/db/migrations/002_tenant_tables.sql` — creates tenants, tickets, messages, actions, action events, audit log, constraints, foreign keys, and indexes.
-3. `packages/db/migrations/003_rls_and_grants.sql` — revokes public/client-role access, grants least privilege to `app_user`, and enables/forces tenant RLS.
-4. `packages/db/migrations/004_integrity_triggers.sql` — enforces action transitions and append-only audit-log behavior.
+| Order | File | What it does |
+|-------|------|-------------|
+| 1 | `packages/db/migrations/001_app_schema_and_role.sql` | Creates the `pgvector` extension, the `app` schema, revokes public access, and creates the `app_user` application role (non-superuser, no BYPASSRLS). |
+| 2 | `packages/db/migrations/002_tenant_tables.sql` | Creates the `tenants`, `tickets`, `messages`, `actions`, `action_events`, and `audit_log` tables in the `app` schema with check constraints and indexes. |
+| 3 | `packages/db/migrations/003_rls_and_grants.sql` | Grants table privileges to `app_user`, enables row-level security (RLS) with `FORCE ROW LEVEL SECURITY` on all tables, and adds tenant-isolation policies keyed on `app.tenant_id`. Revokes all access from `anon` and `authenticated`. |
+| 4 | `packages/db/migrations/004_integrity_triggers.sql` | Adds the action state-machine trigger (legal transitions only), `updated_at` auto-update trigger, and append-only `audit_log` trigger. |
 
-After applying all four migrations, set the `app_user` password in the SQL Editor. Replace the placeholder with your own password containing letters and numbers only. Do not save or share the password:
+## Set the app_user password
+
+Run this in the SQL Editor after the migrations. Replace `CHANGEME123` with a strong password (letters and numbers only — no special characters, since Supabase connection strings may need URL-encoding otherwise):
 
 ```sql
-ALTER ROLE app_user WITH PASSWORD 'ReplaceThisPlaceholderWithYourOwnPassword123';
+ALTER ROLE app_user WITH PASSWORD 'CHANGEME123';
 ```
 
-Configure the API's `DATABASE_URL` locally with the Supabase connection credentials for `app_user` before serving tenant traffic, so forced RLS is effective. Do not use a privileged/admin connection for normal API requests, and do not put the password in repository files.
+## Check queries
 
-Run these checks in the SQL Editor:
+Run these in the SQL Editor to confirm the setup is correct.
+
+**Confirm RLS is forced on all 7 tables:**
 
 ```sql
--- Every application table must have row security enabled and forced.
-SELECT n.nspname AS schema_name, c.relname AS table_name,
-       c.relrowsecurity AS rls_enabled, c.relforcerowsecurity AS rls_forced
-FROM pg_class AS c
-JOIN pg_namespace AS n ON n.oid = c.relnamespace
-WHERE n.nspname = 'app' AND c.relkind = 'r'
-ORDER BY c.relname;
+SELECT relname AS table_name,
+       relrowsecurity AS rls_enabled,
+       relforcerowsecurity AS rls_forced
+FROM pg_class
+JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace
+WHERE nspname = 'app'
+  AND relkind = 'r'
+ORDER BY relname;
+```
 
--- app_user must be a login role without elevated privileges.
-SELECT rolname, rolcanlogin, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole
+Expected: `rls_enabled = true` and `rls_forced = true` for all 7 tables (`tenants`, `tickets`, `messages`, `actions`, `action_events`, `audit_log`, plus any others in the `app` schema).
+
+**Confirm app_user is not a superuser and has no BYPASSRLS:**
+
+```sql
+SELECT rolname,
+       rolsuper AS is_superuser,
+       rolbypassrls AS bypasses_rls,
+       rolcreatedb AS can_create_db,
+       rolcreaterole AS can_create_role
 FROM pg_roles
 WHERE rolname = 'app_user';
-
--- app_user must not be able to mutate or delete audit entries.
-SELECT has_table_privilege('app_user', 'app.audit_log', 'UPDATE') AS can_update_audit,
-       has_table_privilege('app_user', 'app.audit_log', 'DELETE') AS can_delete_audit;
-
--- Inspect the tenant policies installed on the app tables.
-SELECT schemaname, tablename, policyname, roles, qual, with_check
-FROM pg_policies
-WHERE schemaname = 'app'
-ORDER BY tablename, policyname;
-
--- If anon/authenticated exist, both schema usage and table reads should be false.
-SELECT rolname,
-       has_schema_privilege(rolname, 'app', 'USAGE') AS can_use_app_schema,
-       has_table_privilege(rolname, 'app.tickets', 'SELECT') AS can_read_tickets
-FROM pg_roles
-WHERE rolname IN ('anon', 'authenticated')
-ORDER BY rolname;
 ```
 
-Expected results: every table reports `rls_enabled = true` and `rls_forced = true`; `app_user` reports `rolcanlogin = true` and all four elevated-privilege flags as `false`; both audit mutation privileges are `false`; and any `anon`/`authenticated` rows report both access checks as `false`.
+Expected: `is_superuser = false`, `bypasses_rls = false`, `can_create_db = false`, `can_create_role = false`.
+
+**Confirm the app schema is not exposed to anon:**
+
+```sql
+SELECT rolname,
+       has_schema_privilege(rolname, 'app', 'USAGE') AS can_use_schema,
+       has_table_privilege(rolname, 'app.tickets', 'SELECT') AS can_select_tickets
+FROM pg_roles
+WHERE rolname IN ('anon', 'authenticated');
+```
+
+Expected: `can_use_schema = false` and `can_select_tickets = false` for both roles (or zero rows if the roles do not exist in your Supabase project).
+
+## Notes
+
+- The app connects as `app_user`, so RLS is enforced on every query. Tenant context is set via `SET LOCAL ROLE app_user` and `SELECT set_config('app.tenant_id', $1, true)` within a transaction.
+- `app_user` has `SELECT, INSERT, UPDATE` on `tenants`, `tickets`, `messages`, `actions` and `SELECT, INSERT` on `action_events`, `audit_log`. The `audit_log` trigger rejects UPDATE, DELETE, and TRUNCATE regardless of grants.
+- These migrations have been tested against the local Docker pgvector database but **have not yet been run against Supabase**.

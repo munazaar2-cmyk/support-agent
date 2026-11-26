@@ -169,7 +169,7 @@ beforeAll(async () => {
   await client.query(
     `INSERT INTO app.tenants (id, name, plan) VALUES
       ($1, 'Tenant A', 'launch'),
-      ($2, 'Tenant B', 'growth')`,
+      ($2, 'Tenant B', 'launch')`,
     [tenantA, tenantB]
   );
   await client.query(
