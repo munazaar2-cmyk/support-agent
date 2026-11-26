@@ -16,7 +16,9 @@
     "dev": "pnpm --filter @support-agent/api dev",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
-    "db:reset": "docker compose down -v && docker compose up -d"
+    "db:reset": "docker compose down -v && docker compose up -d",
+    "db:migrate": "pnpm --filter @support-agent/db db:migrate",
+    "db:migrate:test": "pnpm --filter @support-agent/db db:migrate:test"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

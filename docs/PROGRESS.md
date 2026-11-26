@@ -41,8 +41,9 @@ Steps 1, 2, and 2b are done. Step 3 database foundation is implemented and verif
 - Action transitions are checked by a database trigger and the typed state machine in `packages/core`; successful transitions create action events. `withTenant` validates the tenant UUID and scopes the transaction.
 - Migration order and Supabase verification SQL are documented in `docs/RUN_IN_SUPABASE.md`. Automated migrations/tests are guarded to run only against a local Docker database; Supabase is not changed by test runs.
 - Verification: workspace typecheck and lint passed; `pnpm test` passed all 89 tests across 7 files, including 11 database integration tests on a disposable local pgvector Docker database. `anon`/`authenticated` checks skipped because those roles are absent in the Docker database.
+- Migration runner: `packages/db/src/migrate.ts` implements `pnpm db:migrate` (Supabase/DATABASE_URL) and `pnpm db:migrate:test` (Docker/TEST_DATABASE_URL). Dry run by default; `--apply` to apply. Tracks applied migrations in `public.schema_migrations` with checksums, validates `APP_USER_PASSWORD`, and runs post-apply check queries. Documented in `docs/RUN_IN_SUPABASE.md` as the preferred way (manual SQL Editor steps kept as fallback).
 - Migration 005 restricts `tenants.plan` to `'launch'` only (single $99/mo plan); earlier migration files were not edited.
-- Supabase runbook: `docs/RUN_IN_SUPABASE.md` documents the four-migration paste order, the `ALTER ROLE app_user WITH PASSWORD` command, and check queries. The SQL has not yet been run against Supabase.
+- Supabase runbook: `docs/RUN_IN_SUPABASE.md` documents the migration runner as preferred, manual steps as fallback, the `ALTER ROLE app_user WITH PASSWORD` command, and check queries. The SQL has not yet been run against Supabase.
 - Old prototype folders deleted.
 
 ## Git state

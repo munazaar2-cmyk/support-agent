@@ -1,8 +1,33 @@
 # Running the Step 3 schema in Supabase
 
-Paste these four migration files into the Supabase SQL Editor **in this exact order**, one at a time. Then set the `app_user` password and run the check queries.
+The **preferred** way to apply the schema is the migration runner:
 
-## Migration order
+```bash
+pnpm db:migrate --apply
+```
+
+This applies the migration files in order, tracks them in `public.schema_migrations`, sets the `app_user` password from `APP_USER_PASSWORD`, and runs verification check queries. It is a dry run by default (no `--apply`) and refuses to run against a local host, because it is for Supabase only.
+
+Manual SQL Editor steps are kept below as a fallback.
+
+## Migration runner (`pnpm db:migrate`)
+
+| Command | Behavior |
+|---------|----------|
+| `pnpm db:migrate` | Dry run: lists migrations that would be applied, changes nothing |
+| `pnpm db:migrate --apply` | Applies migrations to `DATABASE_URL` (Supabase) in order |
+| `pnpm db:migrate:test` | Dry run: lists migrations for the Docker test database |
+| `pnpm db:migrate:test --apply` | Applies migrations to `TEST_DATABASE_URL` (Docker, local host only) |
+
+Before applying, the runner prints the target host and database name (never the user or password). It refuses to run if `DATABASE_URL` equals `TEST_DATABASE_URL` or if the host is local.
+
+After applying, the runner reads `APP_USER_PASSWORD` from the environment (must be at least 16 characters, letters and numbers only), runs `ALTER ROLE app_user WITH PASSWORD` using safe quoting, and runs the three check queries below.
+
+## Manual fallback: paste into Supabase SQL Editor
+
+Paste these migration files into the Supabase SQL Editor **in this exact order**, one at a time. Then set the `app_user` password and run the check queries.
+
+### Migration order
 
 | Order | File | What it does |
 |-------|------|-------------|
@@ -11,7 +36,7 @@ Paste these four migration files into the Supabase SQL Editor **in this exact or
 | 3 | `packages/db/migrations/003_rls_and_grants.sql` | Grants table privileges to `app_user`, enables row-level security (RLS) with `FORCE ROW LEVEL SECURITY` on all tables, and adds tenant-isolation policies keyed on `app.tenant_id`. Revokes all access from `anon` and `authenticated`. |
 | 4 | `packages/db/migrations/004_integrity_triggers.sql` | Adds the action state-machine trigger (legal transitions only), `updated_at` auto-update trigger, and append-only `audit_log` trigger. |
 
-## Set the app_user password
+### Set the app_user password
 
 Run this in the SQL Editor after the migrations. Replace `CHANGEME123` with a strong password (letters and numbers only — no special characters, since Supabase connection strings may need URL-encoding otherwise):
 
@@ -19,7 +44,7 @@ Run this in the SQL Editor after the migrations. Replace `CHANGEME123` with a st
 ALTER ROLE app_user WITH PASSWORD 'CHANGEME123';
 ```
 
-## Check queries
+### Check queries
 
 Run these in the SQL Editor to confirm the setup is correct.
 
@@ -69,3 +94,4 @@ Expected: `can_use_schema = false` and `can_select_tickets = false` for both rol
 - The app connects as `app_user`, so RLS is enforced on every query. Tenant context is set via `SET LOCAL ROLE app_user` and `SELECT set_config('app.tenant_id', $1, true)` within a transaction.
 - `app_user` has `SELECT, INSERT, UPDATE` on `tenants`, `tickets`, `messages`, `actions` and `SELECT, INSERT` on `action_events`, `audit_log`. The `audit_log` trigger rejects UPDATE, DELETE, and TRUNCATE regardless of grants.
 - These migrations have been tested against the local Docker pgvector database but **have not yet been run against Supabase**.
+- Migration 005 (`packages/db/migrations/005_tenants_launch_only.sql`) restricts `tenants.plan` to `'launch'` only and is applied by the runner after 004.

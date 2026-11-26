@@ -13,14 +13,18 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:migrate": "tsx src/migrate.ts",
+    "db:migrate:test": "tsx src/migrate.ts --test"
   },
   "dependencies": {
     "@support-agent/core": "workspace:*",
+    "dotenv": "^16.4.7",
     "pg": "^8.15.0"
   },
   "devDependencies": {
     "@types/pg": "^8.11.0",
+    "tsx": "^4.19.5",
     "vitest": "^2.1.9"
   }
 }
