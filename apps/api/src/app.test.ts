@@ -45,6 +45,16 @@ describe('GET /health', () => {
     expect(res.status).toBe(503);
     expect(res.body).toMatchObject({ status: 'degraded', database: false });
   });
+
+  it('does not expose database errors in the health response', async () => {
+    const app = buildApp();
+    mockedCheckConnection.mockRejectedValue(new Error('database connection details'));
+    const res = await request(app).get('/health');
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({ status: 'degraded', database: false });
+    expect(res.body).not.toHaveProperty('dbError');
+    expect(JSON.stringify(res.body)).not.toContain('database connection details');
+  });
 });
 
 describe('request id middleware', () => {

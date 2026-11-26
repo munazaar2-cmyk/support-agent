@@ -1,24 +1,105 @@
 import { Pool, type PoolClient } from 'pg';
-import { loadEnv } from '@support-agent/core';
+import { createLogger, loadEnv } from '@support-agent/core';
 
-let _pool: Pool | null = null;
+const logger = createLogger('db');
 
-function getPool(): Pool {
+interface PoolState {
+  instance: Pool;
+  connectionString: string;
+}
+
+let _pool: PoolState | null = null;
+
+function isLocalHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+}
+
+function shouldUseSsl(connectionString: string, isTestDatabase: boolean): boolean {
+  if (isTestDatabase) {
+    return false;
+  }
+  return !isLocalHost(new URL(connectionString).hostname);
+}
+
+function decoded(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function redactConnectionDetails(message: string, connectionString: string | undefined): string {
+  if (!connectionString) {
+    return '[database error details redacted]';
+  }
+  let redacted = message.split(connectionString).join('[redacted]');
+  let url: URL;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    return '[database error details redacted]';
+  }
+
+  const credentials = [url.username, decoded(url.username), url.password, decoded(url.password)];
+  for (const credential of credentials) {
+    if (credential) {
+      redacted = redacted.split(credential).join('[redacted]');
+    }
+  }
+  return redacted.replace(/postgres(?:ql)?:\/\/\S+/gi, '[redacted]');
+}
+
+function pgErrorCode(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = error.code;
+    if (typeof code === 'string') {
+      return code;
+    }
+  }
+  return 'unknown';
+}
+
+function getPool(): PoolState {
   if (!_pool) {
     const env = loadEnv();
-    const connectionString =
-      env.NODE_ENV === 'test' ? (env.TEST_DATABASE_URL ?? env.DATABASE_URL) : env.DATABASE_URL;
-    _pool = new Pool({ connectionString });
+    const isTestDatabase = env.NODE_ENV === 'test';
+    const connectionString = isTestDatabase
+      ? (env.TEST_DATABASE_URL ?? env.DATABASE_URL)
+      : env.DATABASE_URL;
+    const ssl = shouldUseSsl(connectionString, isTestDatabase)
+      ? // TODO: Pin Supabase's CA certificate when available.
+        { rejectUnauthorized: false }
+      : false;
+    _pool = {
+      instance: new Pool({ connectionString, ssl }),
+      connectionString,
+    };
   }
   return _pool;
 }
 
 export async function checkConnection(): Promise<boolean> {
   let client: PoolClient | null = null;
+  let connectionString =
+    process.env.NODE_ENV === 'test'
+      ? (process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL)
+      : process.env.DATABASE_URL;
   try {
-    client = await getPool().connect();
+    const pool = getPool();
+    connectionString = pool.connectionString;
+    const { instance } = pool;
+    client = await instance.connect();
     const result = await client.query('select 1');
     return result.rowCount === 1;
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Unknown database error';
+    logger.warn(
+      { code: pgErrorCode(error), message: redactConnectionDetails(message, connectionString) },
+      'Database connection failed'
+    );
+    throw error;
   } finally {
     if (client) {
       client.release();
@@ -28,7 +109,7 @@ export async function checkConnection(): Promise<boolean> {
 
 export function resetPool(): void {
   if (_pool) {
-    void _pool.end();
+    void _pool.instance.end();
     _pool = null;
   }
 }

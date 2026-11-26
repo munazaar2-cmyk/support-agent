@@ -28,8 +28,8 @@ Step 1 docs done. Step 2 monorepo scaffold done and committed. Step 2b (database
 - Database split: Supabase (DATABASE_URL) for dev/production; Docker pgvector (TEST_DATABASE_URL) for automated tests only. Never the reverse.
 - Guard: `assertTestDatabase()` in packages/db/src/guard.ts — integration tests and CI must use TEST_DATABASE_URL only; refuses if missing, equals DATABASE_URL, or points at a non-local host. Tests can never touch Supabase.
 - db:up / db:down / db:reset manage the Docker test database only; CI passes its Postgres service container as TEST_DATABASE_URL.
-- pg pool: lazy initialization; uses TEST_DATABASE_URL when NODE_ENV=test, DATABASE_URL otherwise; `resetPool()` exported for test isolation.
-- API: Express `createApp()` factory separate from server start; GET /health (status, version, database; 503 when DB down); request id, request logging, 404 handler, error handler (never leaks internals), graceful shutdown on SIGINT/SIGTERM.
+- pg pool: lazy initialization; uses TEST_DATABASE_URL when NODE_ENV=test, DATABASE_URL otherwise; SSL is disabled for test/local hosts and enabled for remote hosts; connection failures log only the pg code and a redacted message; `resetPool()` exported for test isolation.
+- API: Express `createApp()` factory separate from server start; entrypoint loads the repository-root `.env` before importing the app; GET /health returns status, version, and database only (503 when DB down), with connection failures logged by the DB package; request id, request logging, 404 handler, error handler (never leaks internals), graceful shutdown on SIGINT/SIGTERM.
 - CI: GitHub Actions, push/PR, pnpm install, typecheck, lint, test, pgvector Postgres service container.
 - Key rules: SUPABASE_SERVICE_ROLE_KEY bypasses row-level security — server-side only, migrations and admin tasks, never in client code, never by the agent or MCP tools. SUPABASE_ANON_KEY is the only key that may reach a browser.
 - RLS decision: the app must connect as a non-superuser role so row-level security is enforced (to be implemented in the schema step).
