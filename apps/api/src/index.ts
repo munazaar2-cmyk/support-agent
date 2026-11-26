@@ -1,4 +1,10 @@
-import { createApp } from './app.ts';
+import { config } from 'dotenv';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+config({ path: resolve(dirname(fileURLToPath(import.meta.url)), '../../../.env') });
+
+const { createApp } = await import('./app.ts');
 
 const app = createApp();
 const port = Number(process.env.PORT ?? 3333);

@@ -13,6 +13,7 @@
   "dependencies": {
     "@support-agent/core": "workspace:*",
     "@support-agent/db": "workspace:*",
+    "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "pino": "^9.8.0",
     "pino-http": "^10.4.0"
