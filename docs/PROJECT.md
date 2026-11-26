@@ -1,6 +1,6 @@
 # SaaS Support Agent — Project Specification
 
-Status: **Step 1 docs done; Step 2 monorepo scaffolded.** This document is the source of truth. No product features (tools, agent, policy engine, schema) are built yet.
+Status: **Steps 1, 2, 2b, and 3 complete.** The database foundation is in place; product tools, docs ingestion, policy engine, and agent behavior remain future steps.
 
 ## Product
 
@@ -37,13 +37,25 @@ Every capability is a typed tool. The built-in agent, the dashboard, and custome
 
 pnpm TypeScript monorepo.
 
-- `packages/core` — types, state machine, policy engine, tool registry (**scaffolded**: env validation + pino logger only)
-- `packages/db` — Postgres, migrations, RLS, pgvector (**scaffolded**: pg pool + checkConnection + test-database guard only; no schema/migrations yet)
+- `packages/core` — types, action state machine, Zod database schemas, policy engine, tool registry (**implemented foundation**: env validation, pino logger, action contracts)
+- `packages/db` — Postgres, migrations, RLS, pgvector (**implemented foundation**: pg pool, test-database guard, tenant transaction helper, schema migrations and integration tests)
 - `packages/agent` — Gemini agent loop (**scaffolded placeholder only**)
 - `packages/mcp` — MCP server over Streamable HTTP, one Server per session (**scaffolded placeholder only**)
 - `packages/executors` — Stripe and app-API behind an interface (**scaffolded placeholder only**)
 - `apps/api` — Express, pg-boss jobs (**scaffolded**: /health + graceful shutdown only)
 - `apps/dashboard` — Next.js, later (**planned, not built**; not created yet)
+
+## Database foundation (Step 3)
+
+- All application tables live in the dedicated `app` schema, not `public`.
+- The root tenant identity is `app.tenants.id`; every child table has a `tenant_id` foreign key to it.
+- The tables are `tenants`, `tickets`, `messages`, `actions`, `action_events`, and append-only `audit_log`.
+- Every tenant table has enabled and forced row-level security. Policies use transaction-local `app.tenant_id`; missing or empty tenant context sees no rows and rejects writes.
+- `app_user` is a login role with no superuser, RLS bypass, database creation, or role creation privileges. It has only the required schema/table permissions; it cannot update or delete audit entries.
+- Normal API traffic must authenticate as `app_user` so forced RLS is effective; use privileged credentials only for manual migrations/admin work.
+- New actions must start as `proposed`; state transitions are enforced both by the database trigger and the typed state machine in `packages/core`. Each valid transition writes an `action_events` row. Audit-log update, delete, and truncate are blocked by triggers.
+- `withTenant(tenantId, fn)` validates the UUID and runs its callback in a transaction with the tenant context set locally.
+- Numbered migration files are in `packages/db/migrations/`. Apply them to Supabase manually in the order documented in `docs/RUN_IN_SUPABASE.md`; automated tests must use the guarded Docker test database only.
 
 ## The 7 tools
 
@@ -79,6 +91,6 @@ Policy is plain-English text, versioned per tenant, turned into typed rules: con
 - What counts as a resolved ticket for billing
 - Which helpdesk to integrate first
 
-## Next step (Step 3)
+## Next step (Step 4)
 
-Database schema: Postgres tables, migrations, row-level security (RLS), and pgvector extension. Create tables for tenants, tickets, accounts, actions, and audit log. Add RLS policies enforcing strict multi-tenancy. Add pgvector extension setup for future docs ingestion. Integration tests against the real test database (CI provides a pgvector service container).
+Add tenant-scoped docs and chunks (using pgvector), written support policies, `api_keys`, and agent runs. Do not mix those Step 4 tables into the Step 3 migrations.

@@ -27,6 +27,7 @@ describe('assertTestDatabase', () => {
 
   it('throws when TEST_DATABASE_URL is missing', () => {
     vi.unstubAllEnvs();
+    delete process.env.TEST_DATABASE_URL;
     vi.stubEnv('NODE_ENV', 'test');
     vi.stubEnv('PORT', '3333');
     vi.stubEnv('DATABASE_URL', 'postgresql://supabase:5432/dev');

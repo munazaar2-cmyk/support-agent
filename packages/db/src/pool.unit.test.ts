@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 
 const mocks = vi.hoisted(() => ({
   loadEnv: vi.fn(),
@@ -10,10 +11,14 @@ const mocks = vi.hoisted(() => ({
   poolOptions: [] as Array<{ connectionString: string; ssl: unknown }>,
 }));
 
-vi.mock('@support-agent/core', () => ({
-  createLogger: () => ({ warn: mocks.warn }),
-  loadEnv: mocks.loadEnv,
-}));
+vi.mock('@support-agent/core', async importOriginal => {
+  const actual = await importOriginal();
+  return {
+    ...(actual as object),
+    createLogger: () => ({ warn: mocks.warn }),
+    loadEnv: mocks.loadEnv,
+  };
+});
 
 vi.mock('pg', () => ({
   Pool: class {
@@ -31,10 +36,10 @@ vi.mock('pg', () => ({
   },
 }));
 
-import { checkConnection, resetPool } from './pool.ts';
+import { checkConnection, resetPool, withTenant } from './pool.ts';
 
-beforeEach(() => {
-  resetPool();
+beforeEach(async () => {
+  await resetPool();
   mocks.loadEnv.mockReset();
   mocks.warn.mockReset();
   mocks.connect.mockReset();
@@ -47,13 +52,13 @@ beforeEach(() => {
   mocks.end.mockResolvedValue(undefined);
 });
 
-afterEach(() => {
-  resetPool();
+afterEach(async () => {
+  await resetPool();
 });
 
 describe('database pool configuration', () => {
   it('disables SSL for a local host', async () => {
-    const connectionString = 'postgresql://test-user:test-password@localhost:5432/test';
+    const connectionString = 'postgresql://localhost:5432/test';
     mocks.loadEnv.mockReturnValue({ NODE_ENV: 'development', DATABASE_URL: connectionString });
 
     await expect(checkConnection()).resolves.toBe(true);
@@ -63,11 +68,11 @@ describe('database pool configuration', () => {
   });
 
   it('enables SSL for a non-local DATABASE_URL', async () => {
-    const connectionString = 'postgresql://test-user:test-password@db.example.invalid:5432/app';
+    const connectionString = 'postgresql://db.example.invalid:5432/app';
     mocks.loadEnv.mockReturnValue({
       NODE_ENV: 'development',
       DATABASE_URL: connectionString,
-      TEST_DATABASE_URL: 'postgresql://test:test@localhost:5432/test',
+      TEST_DATABASE_URL: 'postgresql://localhost:5432/test',
     });
 
     await expect(checkConnection()).resolves.toBe(true);
@@ -77,10 +82,10 @@ describe('database pool configuration', () => {
   });
 
   it('uses TEST_DATABASE_URL without SSL in test mode', async () => {
-    const testDatabaseUrl = 'postgresql://test:test@localhost:5432/test';
+    const testDatabaseUrl = 'postgresql://localhost:5432/test';
     mocks.loadEnv.mockReturnValue({
       NODE_ENV: 'test',
-      DATABASE_URL: 'postgresql://test-user:test-password@db.example.invalid:5432/app',
+      DATABASE_URL: 'postgresql://db.example.invalid:5432/app',
       TEST_DATABASE_URL: testDatabaseUrl,
     });
 
@@ -93,9 +98,14 @@ describe('database pool configuration', () => {
 
 describe('checkConnection error logging', () => {
   it('logs the pg code and a redacted message, then rethrows', async () => {
-    const connectionString = 'postgresql://test-user:test-password@db.example.invalid:5432/app';
+    const url = new URL('postgresql://db.example.invalid:5432/app');
+    const username = randomUUID();
+    const password = randomUUID();
+    url.username = username;
+    url.password = password;
+    const connectionString = url.toString();
     const error = Object.assign(
-      new Error(`connection failed for ${connectionString} as test-user with test-password`),
+      new Error(`connection failed for ${connectionString} as ${username} with ${password}`),
       { code: 'ECONNRESET' }
     );
     mocks.loadEnv.mockReturnValue({ NODE_ENV: 'development', DATABASE_URL: connectionString });
@@ -107,7 +117,49 @@ describe('checkConnection error logging', () => {
     expect(logged).toContain('ECONNRESET');
     expect(logged).toContain('[redacted]');
     expect(logged).not.toContain(connectionString);
-    expect(logged).not.toContain('test-user');
-    expect(logged).not.toContain('test-password');
+    expect(logged).not.toContain(username);
+    expect(logged).not.toContain(password);
+  });
+});
+
+describe('withTenant', () => {
+  it('validates tenant UUIDs before acquiring a client', async () => {
+    await expect(withTenant('invalid', async () => true)).rejects.toThrow();
+    expect(mocks.connect).not.toHaveBeenCalled();
+  });
+
+  it('sets tenant context in a transaction and commits', async () => {
+    const tenantId = 'c0d36456-c172-4b6a-9fd8-12b6d24a8f05';
+    mocks.loadEnv.mockReturnValue({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgresql://unused.invalid:5432/unused',
+      TEST_DATABASE_URL: 'postgresql://localhost:5432/test',
+    });
+
+    await expect(withTenant(tenantId, async () => 'result')).resolves.toBe('result');
+
+    expect(mocks.query).toHaveBeenNthCalledWith(1, 'BEGIN');
+    expect(mocks.query).toHaveBeenNthCalledWith(
+      2,
+      "SELECT set_config('app.tenant_id', $1, true)",
+      [tenantId]
+    );
+    expect(mocks.query).toHaveBeenLastCalledWith('COMMIT');
+    expect(mocks.release).toHaveBeenCalledOnce();
+  });
+
+  it('rolls back when the callback rejects', async () => {
+    const tenantId = 'c0d36456-c172-4b6a-9fd8-12b6d24a8f05';
+    const failure = new Error('callback failed');
+    mocks.loadEnv.mockReturnValue({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgresql://unused.invalid:5432/unused',
+      TEST_DATABASE_URL: 'postgresql://localhost:5432/test',
+    });
+
+    await expect(withTenant(tenantId, async () => Promise.reject(failure))).rejects.toBe(failure);
+
+    expect(mocks.query).toHaveBeenLastCalledWith('ROLLBACK');
+    expect(mocks.release).toHaveBeenCalledOnce();
   });
 });

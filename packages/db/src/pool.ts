@@ -1,5 +1,5 @@
 import { Pool, type PoolClient } from 'pg';
-import { createLogger, loadEnv } from '@support-agent/core';
+import { createLogger, loadEnv, TenantIdSchema } from '@support-agent/core';
 
 const logger = createLogger('db');
 
@@ -107,9 +107,44 @@ export async function checkConnection(): Promise<boolean> {
   }
 }
 
-export function resetPool(): void {
+export async function withTenant<T>(
+  tenantId: string,
+  fn: (client: PoolClient) => Promise<T>
+): Promise<T> {
+  const validatedTenantId = TenantIdSchema.parse(tenantId);
+  const { instance } = getPool();
+  const client = await instance.connect();
+  let transactionStarted = false;
+
+  try {
+    await client.query('BEGIN');
+    transactionStarted = true;
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [validatedTenantId]);
+    const result = await fn(client);
+    await client.query('COMMIT');
+    transactionStarted = false;
+    return result;
+  } catch (error: unknown) {
+    if (transactionStarted) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError: unknown) {
+        throw new AggregateError(
+          [error, rollbackError],
+          'Tenant-scoped transaction and rollback both failed'
+        );
+      }
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function resetPool(): Promise<void> {
   if (_pool) {
-    void _pool.instance.end();
+    const pool = _pool.instance;
     _pool = null;
+    await pool.end();
   }
 }

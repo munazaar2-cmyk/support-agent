@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assertTestDatabase, resetPool } from './index.ts';
 
 describe('checkConnection', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.stubEnv('NODE_ENV', 'test');
     vi.stubEnv('PORT', '3333');
     // DATABASE_URL must differ from TEST_DATABASE_URL (guard rule) and point elsewhere (Supabase)
@@ -13,12 +13,12 @@ describe('checkConnection', () => {
     );
     vi.stubEnv('LOG_LEVEL', 'silent');
     assertTestDatabase();
-    resetPool();
+    await resetPool();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllEnvs();
-    resetPool();
+    await resetPool();
   });
 
   it('returns a boolean from SELECT 1 against the configured test database', async () => {

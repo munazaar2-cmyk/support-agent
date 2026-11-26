@@ -38,6 +38,10 @@ describe('loadEnv', () => {
 
   it('omits optional Supabase variables when not set', () => {
     vi.unstubAllEnvs();
+    delete process.env.TEST_DATABASE_URL;
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     vi.stubEnv('NODE_ENV', 'test');
     vi.stubEnv('PORT', '3333');
     vi.stubEnv('DATABASE_URL', 'postgresql://localhost:5432/test');
@@ -51,6 +55,7 @@ describe('loadEnv', () => {
 
   it('throws a clear message naming the missing required variable', () => {
     vi.unstubAllEnvs();
+    delete process.env.DATABASE_URL;
     vi.stubEnv('NODE_ENV', 'test');
     vi.stubEnv('PORT', '3333');
     // DATABASE_URL intentionally missing
@@ -69,6 +74,7 @@ describe('loadEnv', () => {
 
   it('does not print secret values in the error message', () => {
     vi.unstubAllEnvs();
+    delete process.env.DATABASE_URL;
     vi.stubEnv('NODE_ENV', 'test');
     vi.stubEnv('PORT', '3333');
     vi.stubEnv('GEMINI_API_KEY', 'super-secret-value');
