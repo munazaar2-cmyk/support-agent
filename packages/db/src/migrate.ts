@@ -322,7 +322,9 @@ export async function runMigrate(args: ParsedArgs): Promise<void> {
 
   const clientConfig: ClientConfig = {
     connectionString,
-    ssl: shouldUseSsl(connectionString, args.test),
+    ssl: shouldUseSsl(connectionString, args.test)
+      ? { rejectUnauthorized: false }
+      : false,
   };
   const client = new Client(clientConfig);
 
