@@ -1,8 +1,8 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { Client, type ClientConfig } from 'pg';
-import { loadEnv } from '@support-agent/core';
+import { z } from 'zod';
 
 const MIGRATION_FILENAME_PATTERN = /^\d+_[a-z0-9_-]+\.sql$/i;
 const REQUIRED_PASSWORD_LENGTH = 16;
@@ -16,6 +16,11 @@ const REQUIRED_TABLES = [
   'action_events',
   'audit_log',
 ] as const;
+
+const MIGRATE_ENV_SCHEMA = z.object({
+  DATABASE_URL: z.string().url(),
+  APP_USER_PASSWORD: z.string().optional(),
+});
 
 export interface MigrationFile {
   filename: string;
@@ -151,6 +156,40 @@ export function validateHost(args: ParsedArgs, host: string): {
   return { valid: true };
 }
 
+export function getRepoRootEnvPath(): URL {
+  // import.meta.url is file:///C:/dev/support-agent/packages/db/src/migrate.ts
+  // Go up three levels: src -> db -> packages -> repo root
+  return new URL('../../../.env', import.meta.url);
+}
+
+export function loadMigrateEnv(envPath?: URL): {
+  DATABASE_URL: string;
+  APP_USER_PASSWORD?: string;
+} {
+  const path = envPath ?? getRepoRootEnvPath();
+  dotenv.config({ path });
+
+  const input: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) {
+      input[key] = value;
+    }
+  }
+
+  const result = MIGRATE_ENV_SCHEMA.safeParse(input);
+  if (!result.success) {
+    const missing = result.error.issues
+      .filter(issue => issue.code === 'invalid_type' && issue.received === 'undefined')
+      .map(issue => issue.path.join('.'));
+    if (missing.length > 0) {
+      throw new Error(`Missing required variables: ${missing.join(', ')}`);
+    }
+    throw new Error(`Invalid variables: ${result.error.issues.map(i => i.path.join('.')).join(', ')}`);
+  }
+
+  return result.data;
+}
+
 function shouldUseSsl(connectionString: string, isTestDatabase: boolean): boolean {
   if (isTestDatabase) {
     return false;
@@ -207,7 +246,6 @@ async function applyMigration(client: Client, migration: MigrationFile): Promise
 async function runCheckQueries(client: Client): Promise<void> {
   console.log('\nPost-application check queries:');
 
-  // Check 1: RLS enabled and forced on all 7 tables
   const rlsResult = await client.query<{
     table_name: string;
     rls_enabled: boolean;
@@ -227,7 +265,6 @@ async function runCheckQueries(client: Client): Promise<void> {
   });
   console.log(`  RLS forced on all 7 tables: ${rlsOk ? 'PASS' : 'FAIL'}`);
 
-  // Check 2: app_user not superuser and no BYPASSRLS
   const roleResult = await client.query<{
     rolsuper: boolean;
     rolbypassrls: boolean;
@@ -240,7 +277,6 @@ async function runCheckQueries(client: Client): Promise<void> {
     roleResult.rows[0]?.rolbypassrls === false;
   console.log(`  app_user not superuser and no BYPASSRLS: ${roleOk ? 'PASS' : 'FAIL'}`);
 
-  // Check 3: app schema not open to anon or authenticated
   const anonResult = await client.query<{
     rolname: string;
     can_use_schema: boolean;
@@ -264,7 +300,6 @@ async function setAppUserPassword(client: Client, password: string): Promise<voi
     throw new Error(validation.error);
   }
 
-  // format() with %L safely quotes the SQL literal. Never log the resulting SQL.
   const { rows } = await client.query<{ format: string }>(
     "SELECT format('ALTER ROLE app_user WITH PASSWORD %L', $1) AS format",
     [password]
@@ -277,18 +312,19 @@ async function setAppUserPassword(client: Client, password: string): Promise<voi
 }
 
 export async function runMigrate(args: ParsedArgs): Promise<void> {
-  const env = loadEnv();
+  const env = loadMigrateEnv();
 
-  // Safety: DATABASE_URL must not equal TEST_DATABASE_URL
-  if (env.TEST_DATABASE_URL && env.DATABASE_URL === env.TEST_DATABASE_URL) {
-    throw new Error('DATABASE_URL must not equal TEST_DATABASE_URL.');
-  }
-
-  const connectionString = args.test ? env.TEST_DATABASE_URL : env.DATABASE_URL;
-  const modeLabel = args.test ? 'TEST_DATABASE_URL' : 'DATABASE_URL';
+  const connectionString = args.test
+    ? process.env.TEST_DATABASE_URL
+    : env.DATABASE_URL;
 
   if (!connectionString) {
-    throw new Error(`${modeLabel} is required.`);
+    throw new Error(args.test ? 'TEST_DATABASE_URL is required.' : 'DATABASE_URL is required.');
+  }
+
+  // Safety: DATABASE_URL must not equal TEST_DATABASE_URL
+  if (process.env.TEST_DATABASE_URL && env.DATABASE_URL === process.env.TEST_DATABASE_URL) {
+    throw new Error('DATABASE_URL must not equal TEST_DATABASE_URL.');
   }
 
   const info = parseConnectionInfo(connectionString);
@@ -318,6 +354,11 @@ export async function runMigrate(args: ParsedArgs): Promise<void> {
       console.log(`  ${migration.filename}`);
     }
     return;
+  }
+
+  // APP_USER_PASSWORD is required for --apply
+  if (!env.APP_USER_PASSWORD) {
+    throw new Error('APP_USER_PASSWORD is required.');
   }
 
   const clientConfig: ClientConfig = {
@@ -366,19 +407,14 @@ export async function runMigrate(args: ParsedArgs): Promise<void> {
 
     // Set app_user password (Supabase mode only)
     if (!args.test) {
-      const password = process.env.APP_USER_PASSWORD;
-      if (password) {
-        try {
-          await setAppUserPassword(client, password);
-          console.log('app_user password set.');
-        } catch (error: unknown) {
-          const message = error instanceof Error ? error.message : String(error);
-          throw new Error(
-            `Failed to set app_user password: ${redactSecrets(message)}`
-          );
-        }
-      } else {
-        console.log('APP_USER_PASSWORD not set; skipping password update.');
+      try {
+        await setAppUserPassword(client, env.APP_USER_PASSWORD);
+        console.log('app_user password set.');
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `Failed to set app_user password: ${redactSecrets(message)}`
+        );
       }
     }
 

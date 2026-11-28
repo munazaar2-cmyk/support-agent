@@ -20,7 +20,8 @@
   "dependencies": {
     "@support-agent/core": "workspace:*",
     "dotenv": "^16.4.7",
-    "pg": "^8.15.0"
+    "pg": "^8.15.0",
+    "zod": "^3.22.0"
   },
   "devDependencies": {
     "@types/pg": "^8.11.0",

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, afterEach } from 'vitest';
 import {
   parseArgs,
   parseConnectionInfo,
@@ -8,9 +8,15 @@ import {
   filterAndSortMigrationFiles,
   buildPlan,
   validateHost,
+  loadMigrateEnv,
+  getRepoRootEnvPath,
   type MigrationFile,
   type ParsedArgs,
 } from './migrate.ts';
+import { pathToFileURL } from 'node:url';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 function migration(filename: string, checksum: string): MigrationFile {
   return { filename, content: `content of ${filename}`, checksum };
@@ -225,3 +231,87 @@ describe('validateHost', () => {
     expect(result.valid).toBe(true);
   });
 });
+
+describe('loadMigrateEnv', () => {
+  const originalCwd = process.cwd();
+  const originalDbUrl = process.env.DATABASE_URL;
+  const originalAppUserPassword = process.env.APP_USER_PASSWORD;
+
+  afterEach(() => {
+    process.chdir(originalCwd);
+    if (originalDbUrl !== undefined) {
+      process.env.DATABASE_URL = originalDbUrl;
+    } else {
+      delete process.env.DATABASE_URL;
+    }
+    if (originalAppUserPassword !== undefined) {
+      process.env.APP_USER_PASSWORD = originalAppUserPassword;
+    } else {
+      delete process.env.APP_USER_PASSWORD;
+    }
+  });
+
+  it('loads env from repo root regardless of current working directory', () => {
+    process.chdir(tmpdir());
+
+    const env = loadMigrateEnv();
+
+    expect(env.DATABASE_URL).toBeDefined();
+    expect(typeof env.DATABASE_URL).toBe('string');
+    expect(env.DATABASE_URL.length).toBeGreaterThan(0);
+    // Never print or assert the actual value
+  });
+
+  it('throws names-only error when DATABASE_URL is missing', async () => {
+    const tempDir = tmpdir();
+    const envPath = pathToFileURL(join(tempDir, '.env'));
+    await writeFile(envPath, '');
+
+    delete process.env.DATABASE_URL;
+
+    try {
+      expect(() => loadMigrateEnv(envPath)).toThrow(/DATABASE_URL/);
+    } finally {
+      if (originalDbUrl !== undefined) {
+        process.env.DATABASE_URL = originalDbUrl;
+      } else {
+        delete process.env.DATABASE_URL;
+      }
+    }
+  });
+
+  it('does not print secret values in error messages', async () => {
+    const tempDir = tmpdir();
+    const envPath = pathToFileURL(join(tempDir, '.env'));
+    await writeFile(envPath, '');
+
+    delete process.env.DATABASE_URL;
+
+    try {
+      try {
+        loadMigrateEnv(envPath);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        expect(message).toContain('DATABASE_URL');
+        expect(message).not.toContain('postgresql');
+        expect(message).not.toContain('://');
+        expect(message).not.toContain('@');
+        return;
+      }
+      throw new Error('Expected loadMigrateEnv to throw');
+    } finally {
+      if (originalDbUrl !== undefined) {
+        process.env.DATABASE_URL = originalDbUrl;
+      } else {
+        delete process.env.DATABASE_URL;
+      }
+    }
+  });
+
+  it('computes repo root env path from file location', () => {
+    const envPath = getRepoRootEnvPath();
+    expect(envPath.pathname.endsWith('.env')).toBe(true);
+    expect(envPath.pathname).toContain('support-agent');
+  });
+});
+
