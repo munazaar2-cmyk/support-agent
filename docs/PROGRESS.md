@@ -43,6 +43,8 @@ Steps 1, 2, and 2b are done. Step 3 database foundation is implemented and verif
 - Verification: workspace typecheck and lint passed; `pnpm test` passed all 89 tests across 7 files, including 11 database integration tests on a disposable local pgvector Docker database. `anon`/`authenticated` checks skipped because those roles are absent in the Docker database.
 - Migration runner: `packages/db/src/migrate.ts` implements `pnpm db:migrate` (Supabase/DATABASE_URL) and `pnpm db:migrate:test` (Docker/TEST_DATABASE_URL). Dry run by default; `--apply` to apply. Tracks applied migrations in `public.schema_migrations` with checksums, validates `APP_USER_PASSWORD`, and runs post-apply check queries. Documented in `docs/RUN_IN_SUPABASE.md` as the preferred way (manual SQL Editor steps kept as fallback).
 - Migration 005 restricts `tenants.plan` to `'launch'` only (single $99/mo plan); earlier migration files were not edited.
+- Migration 001 fix: removed explicit NOSUPERUSER and NOBYPASSRLS from CREATE/ALTER ROLE app_user (new roles default to these; avoids superuser-only ALTER ROLE on Supabase). Post-apply checks in the runner and docs/RUN_IN_SUPABASE.md verify app_user has rolsuper=false and rolbypassrls=false.
+- SSL: migration runner uses `ssl: true` for remote (Supabase) connections instead of `{ rejectUnauthorized: false }`.
 - Supabase runbook: `docs/RUN_IN_SUPABASE.md` documents the migration runner as preferred, manual steps as fallback, the `ALTER ROLE app_user WITH PASSWORD` command, and check queries. The SQL has not yet been run against Supabase.
 - Old prototype folders deleted.
 
