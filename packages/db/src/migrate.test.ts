@@ -1,4 +1,4 @@
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 import {
   parseArgs,
   parseConnectionInfo,
@@ -17,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { Client } from 'pg';
 
 function migration(filename: string, checksum: string): MigrationFile {
   return { filename, content: `content of ${filename}`, checksum };
@@ -312,6 +313,128 @@ describe('loadMigrateEnv', () => {
     const envPath = getRepoRootEnvPath();
     expect(envPath.pathname.endsWith('.env')).toBe(true);
     expect(envPath.pathname).toContain('support-agent');
+  });
+});
+
+describe('validateAppUserPassword edge cases', () => {
+  it('rejects a password containing a single quote', () => {
+    const result = validateAppUserPassword("Abcdefghijklmno'");
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('letters and numbers');
+  });
+
+  it('rejects a password containing a double quote', () => {
+    const result = validateAppUserPassword('Abcdefghijklmno"');
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('letters and numbers');
+  });
+
+  it('error message does not contain the password value', () => {
+    const result = validateAppUserPassword('secretPassword123456');
+    expect(result.valid).toBe(true);
+    const badResult = validateAppUserPassword('short');
+    expect(badResult.valid).toBe(false);
+    expect(badResult.error).not.toContain('short');
+  });
+});
+
+describe('migrate runner against Docker test DB', () => {
+  const originalDbUrl = process.env.DATABASE_URL;
+  const originalTestDbUrl = process.env.TEST_DATABASE_URL;
+  const originalAppUserPassword = process.env.APP_USER_PASSWORD;
+
+  afterEach(async () => {
+    process.env.DATABASE_URL = originalDbUrl ?? '';
+    process.env.TEST_DATABASE_URL = originalTestDbUrl ?? '';
+    if (originalAppUserPassword !== undefined) {
+      process.env.APP_USER_PASSWORD = originalAppUserPassword;
+    } else {
+      delete process.env.APP_USER_PASSWORD;
+    }
+  });
+
+  it('sets app_user password and app_user can log in with it', async () => {
+    const testDbUrl = process.env.TEST_DATABASE_URL;
+    if (!testDbUrl) {
+      throw new Error('TEST_DATABASE_URL must be set for this test');
+    }
+
+    // Connect as superuser to set up app_user role
+    const adminClient = new Client({ connectionString: testDbUrl, ssl: false });
+    try {
+      await adminClient.connect();
+      await adminClient.query(
+        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_user') THEN CREATE ROLE app_user LOGIN; END IF; END $$;"
+      );
+    } finally {
+      await adminClient.end();
+    }
+
+    process.env.DATABASE_URL = testDbUrl;
+    process.env.APP_USER_PASSWORD = 'Abcdefghijklmnopqrst12';
+
+    const { setAppUserPassword } = await import('./migrate.ts');
+    const client = new Client({ connectionString: testDbUrl, ssl: false });
+    try {
+      await client.connect();
+      await setAppUserPassword(client, 'Abcdefghijklmnopqrst12');
+    } finally {
+      await client.end();
+    }
+
+    // Verify app_user can connect with the password
+    const info = parseConnectionInfo(testDbUrl);
+    const appUserUrl = `postgresql://app_user:Abcdefghijklmnopqrst12@${info.host}:5432/support_agent_test`;
+    const appUserClient = new Client({ connectionString: appUserUrl, ssl: false });
+    try {
+      await appUserClient.connect();
+      const result = await appUserClient.query('SELECT current_user');
+      expect(result.rows[0]?.current_user).toBe('app_user');
+    } finally {
+      await appUserClient.end();
+    }
+  });
+
+  it('does not print the password in any output', async () => {
+    const testDbUrl = process.env.TEST_DATABASE_URL;
+    if (!testDbUrl) {
+      throw new Error('TEST_DATABASE_URL must be set for this test');
+    }
+
+    // Connect as superuser to set up app_user role
+    const adminClient = new Client({ connectionString: testDbUrl, ssl: false });
+    try {
+      await adminClient.connect();
+      await adminClient.query(
+        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_user') THEN CREATE ROLE app_user LOGIN; END IF; END $$;"
+      );
+    } finally {
+      await adminClient.end();
+    }
+
+    process.env.DATABASE_URL = testDbUrl;
+    process.env.APP_USER_PASSWORD = 'Abcdefghijklmnopqrst12';
+
+    const { setAppUserPassword } = await import('./migrate.ts');
+    const client = new Client({ connectionString: testDbUrl, ssl: false });
+
+    const logSpy = vi.spyOn(console, 'log');
+    const errorSpy = vi.spyOn(console, 'error');
+
+    try {
+      await client.connect();
+      await setAppUserPassword(client, 'Abcdefghijklmnopqrst12');
+    } finally {
+      await client.end();
+    }
+
+    const allOutput = [...logSpy.mock.calls, ...errorSpy.mock.calls]
+      .map(call => call.join(' '))
+      .join(' ');
+    expect(allOutput).not.toContain('Abcdefghijklmnopqrst12');
+
+    logSpy.mockRestore();
+    errorSpy.mockRestore();
   });
 });
 

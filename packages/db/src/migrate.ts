@@ -1,7 +1,7 @@
 import dotenv from 'dotenv';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
-import { Client, type ClientConfig } from 'pg';
+import { Client, escapeLiteral, type ClientConfig } from 'pg';
 import { z } from 'zod';
 
 const MIGRATION_FILENAME_PATTERN = /^\d+_[a-z0-9_-]+\.sql$/i;
@@ -294,21 +294,18 @@ async function runCheckQueries(client: Client): Promise<void> {
   console.log(`  app schema not open to anon/authenticated: ${anonOk ? 'PASS' : 'FAIL'}`);
 }
 
-async function setAppUserPassword(client: Client, password: string): Promise<void> {
+export async function setAppUserPassword(client: Client, password: string): Promise<void> {
   const validation = validateAppUserPassword(password);
   if (!validation.valid) {
     throw new Error(validation.error);
   }
 
-  const { rows } = await client.query<{ format: string }>(
-    "SELECT format('ALTER ROLE app_user WITH PASSWORD %L', $1) AS format",
-    [password]
-  );
-  const formattedSql = rows[0]?.format;
-  if (!formattedSql) {
-    throw new Error('Failed to generate ALTER ROLE statement.');
-  }
-  await client.query(formattedSql);
+  // ALTER ROLE ... PASSWORD does not accept bind parameters, so we must
+  // interpolate the value. escapeLiteral() properly quotes the password as a
+  // SQL literal (doubling any internal single quotes), making it safe against
+  // SQL injection. The password is never logged or included in error messages.
+  const quotedPassword = escapeLiteral(password);
+  await client.query(`ALTER ROLE app_user WITH PASSWORD ${quotedPassword}`);
 }
 
 export async function runMigrate(args: ParsedArgs): Promise<void> {
@@ -322,8 +319,13 @@ export async function runMigrate(args: ParsedArgs): Promise<void> {
     throw new Error(args.test ? 'TEST_DATABASE_URL is required.' : 'DATABASE_URL is required.');
   }
 
-  // Safety: DATABASE_URL must not equal TEST_DATABASE_URL
-  if (process.env.TEST_DATABASE_URL && env.DATABASE_URL === process.env.TEST_DATABASE_URL) {
+  // Safety: DATABASE_URL must not equal TEST_DATABASE_URL (Supabase mode only;
+  // test mode intentionally uses the test database for both)
+  if (
+    !args.test &&
+    process.env.TEST_DATABASE_URL &&
+    env.DATABASE_URL === process.env.TEST_DATABASE_URL
+  ) {
     throw new Error('DATABASE_URL must not equal TEST_DATABASE_URL.');
   }
 
@@ -356,9 +358,15 @@ export async function runMigrate(args: ParsedArgs): Promise<void> {
     return;
   }
 
-  // APP_USER_PASSWORD is required for --apply
-  if (!env.APP_USER_PASSWORD) {
-    throw new Error('APP_USER_PASSWORD is required.');
+  // APP_USER_PASSWORD is required for --apply (Supabase mode only)
+  if (!args.test) {
+    if (!env.APP_USER_PASSWORD) {
+      throw new Error('APP_USER_PASSWORD is required.');
+    }
+    const passwordValidation = validateAppUserPassword(env.APP_USER_PASSWORD);
+    if (!passwordValidation.valid) {
+      throw new Error(passwordValidation.error);
+    }
   }
 
   const clientConfig: ClientConfig = {
@@ -408,7 +416,7 @@ export async function runMigrate(args: ParsedArgs): Promise<void> {
     // Set app_user password (Supabase mode only)
     if (!args.test) {
       try {
-        await setAppUserPassword(client, env.APP_USER_PASSWORD);
+        await setAppUserPassword(client, env.APP_USER_PASSWORD!);
         console.log('app_user password set.');
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
