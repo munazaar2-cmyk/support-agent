@@ -1,11 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import type { QueryResultRow } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ACTION_STATUSES, canTransition, loadEnv, type ActionStatus } from '@support-agent/core';
+import {
+  ACTION_STATUSES,
+  DEFAULT_POLICY_RULES,
+  canTransition,
+  loadEnv,
+  type ActionStatus,
+} from '@support-agent/core';
 import { resetPool, withTenant } from './index.ts';
 import { assertTestDatabase } from './guard.ts';
 import { resetAndApplyTestMigrations } from './migration-test-helper.ts';
 import { Client } from 'pg';
+import { activatePolicy, createDraftPolicy, loadActivePolicy } from './policies.ts';
 
 type TenantTable =
   | 'tenants'
@@ -13,7 +20,9 @@ type TenantTable =
   | 'messages'
   | 'actions'
   | 'action_events'
-  | 'audit_log';
+  | 'audit_log'
+  | 'policies'
+  | 'policy_rules';
 
 interface RoleFlags extends QueryResultRow {
   rolsuper: boolean;
@@ -250,6 +259,8 @@ describe('tenant row-level security', () => {
       'actions',
       'action_events',
       'audit_log',
+      'policies',
+      'policy_rules',
     ];
 
     const visibleRows = await inAppUser(undefined, async () => {
@@ -392,6 +403,91 @@ describe('database integrity', () => {
         }
       }
     }
+  });
+
+  describe('policy persistence', () => {
+    it('isolates policies and their rules between tenants', async () => {
+      const policyA = randomUUID();
+      const policyB = randomUUID();
+      const ruleA = randomUUID();
+      const ruleB = randomUUID();
+      const db = getClient();
+
+      await db.query(
+        `INSERT INTO app.policies (id, tenant_id, version)
+         VALUES ($1, $2, 8101), ($3, $4, 8101)`,
+        [policyA, tenantA, policyB, tenantB],
+      );
+      await db.query(
+        `INSERT INTO app.policy_rules
+          (id, policy_id, priority, conditions, outcome, source_line)
+         VALUES ($1, $2, 10, '[]'::jsonb, 'allow', 'Tenant A rule'),
+                ($3, $4, 10, '[]'::jsonb, 'allow', 'Tenant B rule')`,
+        [ruleA, policyA, ruleB, policyB],
+      );
+
+      const visible = await inAppUser(tenantA, async () => {
+        const policies = await db.query<{ id: string }>(
+          'SELECT id FROM app.policies WHERE id IN ($1, $2) ORDER BY id',
+          [policyA, policyB],
+        );
+        const rules = await db.query<{ id: string }>(
+          'SELECT id FROM app.policy_rules WHERE id IN ($1, $2) ORDER BY id',
+          [ruleA, ruleB],
+        );
+        return { policies: policies.rows.map(row => row.id), rules: rules.rows.map(row => row.id) };
+      });
+
+      expect(visible.policies).toEqual([policyA]);
+      expect(visible.rules).toEqual([ruleA]);
+      await expectDatabaseError(
+        inAppUser(tenantA, () =>
+          db.query(
+            `INSERT INTO app.policy_rules
+              (policy_id, priority, conditions, outcome, source_line)
+             VALUES ($1, 10, '[]'::jsonb, 'allow', 'Cross-tenant rule')`,
+            [policyB],
+          ),
+        ),
+        '42501',
+      );
+    });
+
+    it('activates a draft policy and archives the previous active policy atomically', async () => {
+      const first = await createDraftPolicy(tenantA, {
+        version: 8201,
+        rules: DEFAULT_POLICY_RULES,
+      });
+      const second = await createDraftPolicy(tenantA, {
+        version: 8202,
+        rules: DEFAULT_POLICY_RULES,
+      });
+
+      await activatePolicy(tenantA, first.id);
+      await activatePolicy(tenantA, second.id);
+
+      const active = await loadActivePolicy(tenantA);
+      expect(active?.id).toBe(second.id);
+      expect(active?.status).toBe('active');
+      expect(active?.rules).toHaveLength(DEFAULT_POLICY_RULES.length);
+      expect(active?.rules.map(rule => rule.sourceLine)).toEqual(
+        expect.arrayContaining(DEFAULT_POLICY_RULES.map(rule => rule.sourceLine)),
+      );
+
+      const statuses = await getClient().query<{ id: string; status: string }>(
+        `SELECT id, status FROM app.policies
+         WHERE id IN ($1, $2) ORDER BY version`,
+        [first.id, second.id],
+      );
+      expect(statuses.rows).toEqual([
+        { id: first.id, status: 'archived' },
+        { id: second.id, status: 'active' },
+      ]);
+
+      await expect(activatePolicy(tenantA, randomUUID())).rejects.toThrow('not found');
+      const stillActive = await loadActivePolicy(tenantA);
+      expect(stillActive?.id).toBe(second.id);
+    });
   });
 
   it('requires new actions to start in proposed status', async () => {

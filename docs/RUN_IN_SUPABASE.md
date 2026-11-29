@@ -31,10 +31,12 @@ Paste these migration files into the Supabase SQL Editor **in this exact order**
 
 | Order | File | What it does |
 |-------|------|-------------|
-| 1 | `packages/db/migrations/001_app_schema_and_role.sql` | Creates the `pgvector` extension, the `app` schema, revokes public access, and creates the `app_user` application role (non-superuser, no BYPASSRLS). |
+| 1 | `packages/db/migrations/001_app_schema_and_role.sql` | Creates the `pgvector` extension, the `app` schema, revokes public access, and creates `app_user` only if it does not exist. It does not alter an existing role. |
 | 2 | `packages/db/migrations/002_tenant_tables.sql` | Creates the `tenants`, `tickets`, `messages`, `actions`, `action_events`, and `audit_log` tables in the `app` schema with check constraints and indexes. |
 | 3 | `packages/db/migrations/003_rls_and_grants.sql` | Grants table privileges to `app_user`, enables row-level security (RLS) with `FORCE ROW LEVEL SECURITY` on all tables, and adds tenant-isolation policies keyed on `app.tenant_id`. Revokes all access from `anon` and `authenticated`. |
 | 4 | `packages/db/migrations/004_integrity_triggers.sql` | Adds the action state-machine trigger (legal transitions only), `updated_at` auto-update trigger, and append-only `audit_log` trigger. |
+| 5 | `packages/db/migrations/005_tenants_launch_only.sql` | Restricts tenant plans to the currently supported `launch` plan. |
+| 6 | `packages/db/migrations/006_policies.sql` | Adds versioned tenant policies and rules with forced RLS and one-active-policy-per-tenant enforcement. |
 
 ### Set the app_user password
 
@@ -48,7 +50,7 @@ ALTER ROLE app_user WITH PASSWORD 'CHANGEME123';
 
 Run these in the SQL Editor to confirm the setup is correct.
 
-**Confirm RLS is forced on all 7 tables:**
+**Confirm RLS is forced on all application tables:**
 
 ```sql
 SELECT relname AS table_name,
@@ -61,7 +63,7 @@ WHERE nspname = 'app'
 ORDER BY relname;
 ```
 
-Expected: `rls_enabled = true` and `rls_forced = true` for all 7 tables (`tenants`, `tickets`, `messages`, `actions`, `action_events`, `audit_log`, plus any others in the `app` schema).
+Expected: `rls_enabled = true` and `rls_forced = true` for all 8 application tables: `tenants`, `tickets`, `messages`, `actions`, `action_events`, `audit_log`, `policies`, and `policy_rules`.
 
 **Confirm app_user is not a superuser and has no BYPASSRLS:**
 
@@ -76,6 +78,8 @@ WHERE rolname = 'app_user';
 ```
 
 Expected: `is_superuser = false`, `bypasses_rls = false`, `can_create_db = false`, `can_create_role = false`.
+
+Migration 001 intentionally does not run `ALTER ROLE` to reset role attributes: Supabase's `postgres` role is not a PostgreSQL superuser and cannot alter the superuser attribute of a role. If an earlier copy of migration 001 failed with `permission denied to alter role`, use the current migration file and rerun it. Then run the role check above before continuing. If `app_user` already exists and either `is_superuser` or `bypasses_rls` is true, stop rather than altering or dropping it.
 
 **Confirm the app schema is not exposed to anon:**
 

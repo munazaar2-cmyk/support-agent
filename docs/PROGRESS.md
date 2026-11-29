@@ -2,7 +2,7 @@
 
 ## Current status
 
-Steps 1, 2, and 2b are done. Step 3 database foundation is implemented and verified on Docker. Next step: Step 4 — docs/chunks, policies, `api_keys`, and agent runs.
+Steps 1, 2, 2b, 3, 3b, and 4 are complete. Next: Step 5 — tool registry, executors, and autonomy levels.
 
 ## Steps
 
@@ -10,13 +10,13 @@ Steps 1, 2, and 2b are done. Step 3 database foundation is implemented and verif
 - [x] Step 2: monorepo scaffold (pnpm workspace, packages/core/db/agent/mcp/executors, apps/api, tooling, CI) — done and committed
 - [x] Step 2b: database setup (Supabase for dev/prod, Docker pgvector for tests, TEST_DATABASE_URL guard, env loader additions) — done and committed
 - [x] Step 3: database foundation — `app` schema, migrations, tenant tables, forced RLS, `app_user`, action-state triggers, append-only audit log, typed core contracts, and Docker integration tests
-- [ ] Step 4: docs/chunks (pgvector), policies, `api_keys`, and agent runs
-- [ ] Policy engine — placeholder
-- [ ] Tool registry (7 tools) — placeholder
-- [ ] Docs ingestion — placeholder
-- [ ] Agent loop — placeholder
-- [ ] MCP server — placeholder
-- [ ] Eval harness — placeholder
+- [x] Step 3b: migration runner — dry run by default, ordered transactional migrations, checksums, and Docker-only test mode
+- [x] Step 4: policy engine — deterministic evaluator, hard limits, versioned policies, default SaaS policy, forced RLS, and activation/archive repository
+- [ ] Step 5: tool registry, executors, and autonomy levels
+- [ ] Step 6: docs ingestion and `search_docs`
+- [ ] Step 7: agent loop
+- [ ] Step 8: eval harness
+- [ ] MCP server — planned after Step 8
 
 ## Decisions and notes
 
@@ -40,10 +40,12 @@ Steps 1, 2, and 2b are done. Step 3 database foundation is implemented and verif
 - New actions must start as `proposed`; every later state change must follow the database and TypeScript transition tables.
 - Action transitions are checked by a database trigger and the typed state machine in `packages/core`; successful transitions create action events. `withTenant` validates the tenant UUID and scopes the transaction.
 - Migration order and Supabase verification SQL are documented in `docs/RUN_IN_SUPABASE.md`. Automated migrations/tests are guarded to run only against a local Docker database; Supabase is not changed by test runs.
-- Verification: workspace typecheck and lint passed; `pnpm test` passed all 126 tests across 8 files, including 11 database integration tests on a disposable local pgvector Docker database. `anon`/`authenticated` checks skipped because those roles are absent in the Docker database.
+- Verification: workspace typecheck and lint passed; the Step 4 implementation passed `pnpm test` with all 207 tests across 9 files, including policy RLS and activation integration tests on the guarded local pgvector Docker database. `anon`/`authenticated` checks skipped because those roles are absent in the Docker database.
 - Migration runner: `packages/db/src/migrate.ts` implements `pnpm db:migrate` (Supabase/DATABASE_URL) and `pnpm db:migrate:test` (Docker/TEST_DATABASE_URL). Dry run by default; `--apply` to apply. Loads repo-root `.env` by absolute path from file location (not cwd), validates only DATABASE_URL and APP_USER_PASSWORD with a small Zod schema, validates APP_USER_PASSWORD before connecting, tracks applied migrations in `public.schema_migrations` with checksums, sets app_user password via pg escapeLiteral (safe literal quoting, no bind parameters), runs post-apply check queries even when nothing is pending. Documented in `docs/RUN_IN_SUPABASE.md` as the preferred way (manual SQL Editor steps kept as fallback).
 - Migration 005 restricts `tenants.plan` to `'launch'` only (single $99/mo plan); earlier migration files were not edited.
-- Migration 001 fix: removed explicit NOSUPERUSER and NOBYPASSRLS from CREATE/ALTER ROLE app_user (new roles default to these; avoids superuser-only ALTER ROLE on Supabase). Post-apply checks in the runner and docs/RUN_IN_SUPABASE.md verify app_user has rolsuper=false and rolbypassrls=false.
+- Migration 001 avoids ALTER ROLE entirely: it creates app_user only when absent, relying on PostgreSQL's safe defaults for superuser and BYPASSRLS attributes. This avoids Supabase's permission error when attempting to alter role attributes; post-apply checks still verify rolsuper=false and rolbypassrls=false.
+- Migration 006 adds versioned policies and policy rules with forced tenant RLS. It has been validated only on the guarded Docker test database and must be applied to Supabase manually through the documented migration process.
+- Step 4 policy coverage: the evaluator rejects refunds above the amount paid, refunds outside the 14-day window, high-usage refunds, repeat refunds, and actions on cancelled subscriptions; cancellations require a retention offer and customer decline. The policy repository stores rules, loads the active version, and archives the former active version transactionally.
 - SSL: migration runner uses `ssl: true` for remote (Supabase) connections instead of `{ rejectUnauthorized: false }`.
 - Supabase runbook: `docs/RUN_IN_SUPABASE.md` documents the migration runner as preferred, manual steps as fallback, the `ALTER ROLE app_user WITH PASSWORD` command, and check queries. Migrations 001-005 were applied to Supabase; the password and post-apply checks still need a rerun via `pnpm db:migrate --apply`.
 - Old prototype folders deleted.

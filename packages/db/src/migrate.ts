@@ -15,6 +15,8 @@ const REQUIRED_TABLES = [
   'actions',
   'action_events',
   'audit_log',
+  'policies',
+  'policy_rules',
 ] as const;
 
 const MIGRATE_ENV_SCHEMA = z.object({
@@ -263,7 +265,7 @@ async function runCheckQueries(client: Client): Promise<void> {
     const row = rlsResult.rows.find(r => r.table_name === table);
     return row?.rls_enabled === true && row?.rls_forced === true;
   });
-  console.log(`  RLS forced on all 7 tables: ${rlsOk ? 'PASS' : 'FAIL'}`);
+  console.log(`  RLS forced on all ${REQUIRED_TABLES.length} tables: ${rlsOk ? 'PASS' : 'FAIL'}`);
 
   const roleResult = await client.query<{
     rolsuper: boolean;

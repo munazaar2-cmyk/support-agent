@@ -406,7 +406,7 @@ describe('migrate runner against Docker test DB', () => {
     try {
       await adminClient.connect();
       await adminClient.query(
-        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_user') THEN CREATE ROLE app_user LOGIN; END IF; END $$;"
+        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_user_password_test') THEN CREATE ROLE app_user_password_test LOGIN; END IF; END $$;"
       );
     } finally {
       await adminClient.end();

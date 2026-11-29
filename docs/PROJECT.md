@@ -1,6 +1,6 @@
 # SaaS Support Agent — Project Specification
 
-Status: **Steps 1, 2, 2b, and 3 complete.** The database foundation is in place; product tools, docs ingestion, policy engine, and agent behavior remain future steps.
+Status: **Steps 1, 2, 2b, 3, 3b, and 4 complete.** The deterministic policy engine and versioned policy storage are implemented. Next is Step 5: tool registry, executors, and autonomy levels.
 
 ## Product
 
@@ -37,8 +37,8 @@ Every capability is a typed tool. The built-in agent, the dashboard, and custome
 
 pnpm TypeScript monorepo.
 
-- `packages/core` — types, action state machine, Zod database schemas, policy engine, tool registry (**implemented foundation**: env validation, pino logger, action contracts)
-- `packages/db` — Postgres, migrations, RLS, pgvector (**implemented foundation**: pg pool, test-database guard, tenant transaction helper, schema migrations and integration tests)
+- `packages/core` — types, action state machine, Zod database schemas, policy engine, tool registry (**implemented foundation**: env validation, pino logger, action contracts, deterministic policy evaluator)
+- `packages/db` — Postgres, migrations, RLS, pgvector (**implemented foundation**: pg pool, test-database guard, tenant transaction helper, schema migrations, policy storage, and integration tests)
 - `packages/agent` — Gemini agent loop (**scaffolded placeholder only**)
 - `packages/mcp` — MCP server over Streamable HTTP, one Server per session (**scaffolded placeholder only**)
 - `packages/executors` — Stripe and app-API behind an interface (**scaffolded placeholder only**)
@@ -71,7 +71,7 @@ pnpm TypeScript monorepo.
 
 ## Policy engine
 
-Policy is plain-English text, versioned per tenant, turned into typed rules: conditions, an outcome (allow, deny, offer retention, or needs human), and the source policy line. The agent proposes, and the engine independently verifies against real account data. If they disagree, hand off to a person.
+Policy rules are versioned per tenant and include conditions, an outcome (allow, deny, offer retention, or needs human), and their plain-English source line. The deterministic evaluator applies hard limits before policy outcomes; proposal verification returns approved, rejected, or handoff. A sample SaaS refund and cancellation policy is included. Policy persistence is tenant-scoped with forced RLS; policy activation archives the previous active version in the same transaction.
 
 ## Phases
 
@@ -91,6 +91,6 @@ Policy is plain-English text, versioned per tenant, turned into typed rules: con
 - What counts as a resolved ticket for billing
 - Which helpdesk to integrate first
 
-## Next step (Step 4)
+## Next steps
 
-Add tenant-scoped docs and chunks (using pgvector), written support policies, `api_keys`, and agent runs. Do not mix those Step 4 tables into the Step 3 migrations.
+Step 5 adds the tool registry, executors, and autonomy levels. Step 6 adds tenant-scoped docs and chunks using pgvector; Step 7 adds the agent loop; Step 8 adds the eval harness. Policies and policy rules are implemented in migration 006.
