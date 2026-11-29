@@ -11,6 +11,8 @@ BEGIN
 END
 $$;
 
+ALTER ROLE app_user WITH LOGIN NOCREATEDB NOCREATEROLE;
+
 DO $$
 DECLARE
   role_name text;
