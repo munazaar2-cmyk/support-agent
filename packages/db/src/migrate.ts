@@ -123,7 +123,7 @@ export function buildPlan(
       if (existing !== migration.checksum) {
         errors.push({
           filename: migration.filename,
-          message: `checksum mismatch for already-applied migration: stored ${existing}, current ${migration.checksum}`,
+          message: `checksum mismatch for already-applied migration: stored ${existing}, current ${migration.checksum}. applied migrations must never be edited; add a new migration instead.`,
         });
       } else {
         skipped.push({ filename: migration.filename, reason: 'already applied' });

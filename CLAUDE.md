@@ -13,6 +13,7 @@ Steps 1, 2, and 2b are done. Step 3 adds the tenant database foundation: the `ap
 - Work in small steps; run typecheck and tests after each change.
 - Never use `any` or `@ts-ignore`; never invent library APIs (read the installed package types instead).
 - Never call the real Gemini API from tests; never commit secrets.
+- applied migrations must never be edited; add a new migration instead.
 - Never connect automated tests to Supabase; use the guarded Docker test database only.
 - Never put an `app_user` password or Supabase key in a file. Apply Supabase migrations manually.
 - Normal API database traffic must authenticate as `app_user` so forced RLS applies; use privileged credentials only for manual migrations/admin work.

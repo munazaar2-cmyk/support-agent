@@ -172,6 +172,9 @@ describe('buildPlan', () => {
     expect(plan.errors).toHaveLength(1);
     expect(plan.errors[0]!.filename).toBe('001_aaa.sql');
     expect(plan.errors[0]!.message).toContain('checksum');
+    expect(plan.errors[0]!.message).toContain(
+      'applied migrations must never be edited; add a new migration instead',
+    );
   });
 
   it('processes migrations in sorted order regardless of input order', () => {
