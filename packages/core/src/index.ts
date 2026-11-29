@@ -65,3 +65,23 @@ export {
   DEFAULT_POLICY_LINES,
   DEFAULT_POLICY_RULES,
 } from './policy/default-policy.ts';
+export {
+  createToolRegistry,
+  defineTool,
+  ToolActorSchema,
+  ToolCallContextSchema,
+  ToolExecutionError,
+  ToolRiskSchema,
+  type DefineToolOptions,
+  type ToolActor,
+  type ToolAuditRecord,
+  type ToolCallContext,
+  type ToolCallFailure,
+  type ToolCallResult,
+  type ToolCallSuccess,
+  type ToolDefinition,
+  type ToolHandlerContext,
+  type ToolRegistry,
+  type ToolRegistryRuntime,
+  type ToolRisk,
+} from './tools.ts';

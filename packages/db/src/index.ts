@@ -7,3 +7,7 @@ export {
   type PolicyInput,
   type PolicyWithRules,
 } from './policies.ts';
+export {
+  createSupportToolRegistry,
+  type SupportToolOptions,
+} from './tools.ts';

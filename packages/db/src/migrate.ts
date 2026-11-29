@@ -17,6 +17,7 @@ const REQUIRED_TABLES = [
   'audit_log',
   'policies',
   'policy_rules',
+  'autonomy_settings',
 ] as const;
 
 const MIGRATE_ENV_SCHEMA = z.object({

@@ -11,8 +11,14 @@ import {
 import { resetPool, withTenant } from './index.ts';
 import { assertTestDatabase } from './guard.ts';
 import { resetAndApplyTestMigrations } from './migration-test-helper.ts';
-import { Client } from 'pg';
+import { Client, Pool, type PoolClient } from 'pg';
 import { activatePolicy, createDraftPolicy, loadActivePolicy } from './policies.ts';
+import { createSupportToolRegistry } from './tools.ts';
+import {
+  FakeAccountProvider,
+  FakeExecutor,
+  type AccountProvider,
+} from '@support-agent/executors';
 
 type TenantTable =
   | 'tenants'
@@ -41,6 +47,7 @@ interface RoleNameRow extends QueryResultRow {
 }
 
 let client: Client | undefined;
+let toolPool: Pool | undefined;
 let tenantA = '';
 let tenantB = '';
 let ticketA = '';
@@ -64,11 +71,82 @@ const ACTION_STATUS_PATHS: Record<ActionStatus, readonly ActionStatus[]> = {
   expired: ['expired'],
 };
 
+const accountFacts = {
+  planName: 'monthly',
+  amountPaidCents: 5000,
+  daysSincePayment: 3,
+  usageLevel: 'low' as const,
+  priorRefundCount: 0,
+  subscriptionStatus: 'active',
+  retentionOfferState: 'none' as const,
+};
+
 function getClient(): Client {
   if (!client) {
     throw new Error('Test database client is not initialized.');
   }
   return client;
+}
+
+async function withToolTenant<T>(
+  tenantId: string,
+  callback: (transaction: PoolClient) => Promise<T>,
+): Promise<T> {
+  if (!toolPool) {
+    throw new Error('Tool test pool is not initialized.');
+  }
+  const transaction = await toolPool.connect();
+  let transactionStarted = false;
+  try {
+    await transaction.query('BEGIN');
+    transactionStarted = true;
+    await transaction.query('SET LOCAL ROLE app_user');
+    await transaction.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+    const result = await callback(transaction);
+    await transaction.query('COMMIT');
+    transactionStarted = false;
+    return result;
+  } catch (error: unknown) {
+    if (transactionStarted) {
+      await transaction.query('ROLLBACK');
+    }
+    throw error;
+  } finally {
+    transaction.release();
+  }
+}
+
+function createTestToolRegistry(
+  executor = new FakeExecutor(),
+  accountProvider: AccountProvider = new FakeAccountProvider({ 'customer-a': accountFacts }),
+) {
+  return {
+    executor,
+    registry: createSupportToolRegistry({
+      accountProvider,
+      executor,
+      withTenant: withToolTenant,
+    }),
+  };
+}
+
+function toolContext(
+  actor: 'agent' | 'human' | 'mcp' | 'system',
+  tenantId = tenantA,
+) {
+  return {
+    tenantId,
+    actor,
+    allowedTools: [
+      'get_account_status',
+      'get_policy',
+      'list_tickets',
+      'read_audit_log',
+      'search_docs',
+      'propose_action',
+      'approve_action',
+    ],
+  };
 }
 
 async function inAppUser<T>(tenantId: string | undefined, fn: () => Promise<T>): Promise<T> {
@@ -161,6 +239,7 @@ beforeAll(async () => {
         : 'unknown';
     throw new Error(`Could not connect to the guarded Docker test database (pg code: ${code}).`);
   }
+  toolPool = new Pool({ connectionString: env.TEST_DATABASE_URL });
 
   tenantA = randomUUID();
   tenantB = randomUUID();
@@ -214,10 +293,17 @@ beforeAll(async () => {
       ($5, $6, $7, $8, 'seed', 'seed event B')`,
     [auditA, tenantA, ticketA, actionA, auditB, tenantB, ticketB, actionB]
   );
+  const toolPolicy = await createDraftPolicy(tenantA, {
+    version: 1,
+    rules: DEFAULT_POLICY_RULES,
+  });
+  await activatePolicy(tenantA, toolPolicy.id);
 });
 
 afterAll(async () => {
   await resetPool();
+  await toolPool?.end();
+  toolPool = undefined;
   if (client) {
     await client.end();
     client = undefined;
@@ -292,6 +378,34 @@ describe('tenant row-level security', () => {
         getClient().query('UPDATE app.tickets SET tenant_id = $1 WHERE id = $2', [tenantB, ticketA])
       ),
       '42501'
+    );
+  });
+
+  it('isolates autonomy settings between tenants', async () => {
+    const db = getClient();
+    await db.query(
+      `INSERT INTO app.autonomy_settings (tenant_id, action_type, mode)
+       VALUES ($1, 'refund', 'approve'), ($2, 'refund', 'automatic')`,
+      [tenantA, tenantB],
+    );
+
+    const visibleModes = await inAppUser(tenantA, async () => {
+      const result = await db.query<{ tenant_id: string; mode: string }>(
+        `SELECT tenant_id, mode FROM app.autonomy_settings WHERE action_type = 'refund'`,
+      );
+      return result.rows;
+    });
+    expect(visibleModes).toEqual([{ tenant_id: tenantA, mode: 'approve' }]);
+
+    await expectDatabaseError(
+      inAppUser(tenantA, () =>
+        db.query(
+          `INSERT INTO app.autonomy_settings (tenant_id, action_type, mode)
+           VALUES ($1, 'plan_change', 'automatic')`,
+          [tenantB],
+        ),
+      ),
+      '42501',
     );
   });
 
@@ -403,6 +517,254 @@ describe('database integrity', () => {
         }
       }
     }
+  });
+
+  describe('support tools', () => {
+    it('gets the account reference from the tenant-scoped ticket', async () => {
+      const customerRefs: string[] = [];
+      const accountProvider: AccountProvider = {
+        async getAccount(customerRef) {
+          customerRefs.push(customerRef);
+          return accountFacts;
+        },
+      };
+      const { registry } = createTestToolRegistry(new FakeExecutor(), accountProvider);
+      const result = await registry.call(
+        toolContext('agent'),
+        'get_account_status',
+        { ticketId: ticketA },
+      );
+
+      expect(result).toMatchObject({
+        status: 'success',
+        data: {
+          ticketId: ticketA,
+          account: { planName: 'monthly', subscriptionStatus: 'active' },
+        },
+      });
+      expect(customerRefs).toEqual(['customer-a']);
+
+      await expect(
+        registry.call(
+          toolContext('agent'),
+          'get_account_status',
+          { ticketId: ticketA, customerRef: 'model-supplied-customer' },
+        ),
+      ).resolves.toMatchObject({
+        status: 'failure',
+        error: { code: 'invalid_input' },
+      });
+    });
+
+    it('audits a cross-tenant ticket lookup without exposing the other tenant', async () => {
+      const { registry } = createTestToolRegistry();
+      const result = await registry.call(
+        toolContext('agent'),
+        'get_account_status',
+        { ticketId: ticketB },
+      );
+
+      expect(result).toMatchObject({
+        status: 'failure',
+        error: { code: 'ticket_not_found' },
+      });
+      const audit = await getClient().query<{
+        actor: string;
+        event: string;
+        reason: string;
+        tool_calls: Array<{ tool: string; status: string; inputHash: string }>;
+      }>(
+        `SELECT actor, event, reason, tool_calls FROM app.audit_log
+         WHERE tenant_id = $1 AND event = 'tool_call'
+         ORDER BY created_at DESC LIMIT 1`,
+        [tenantA],
+      );
+      expect(audit.rows[0]).toMatchObject({
+        actor: 'agent',
+        event: 'tool_call',
+        reason: 'ticket_not_found',
+      });
+      expect(audit.rows[0]?.tool_calls).toMatchObject([
+        { tool: 'get_account_status', status: 'failure' },
+      ]);
+      expect(audit.rows[0]?.tool_calls[0]?.inputHash).toMatch(/^[a-f0-9]{64}$/);
+    });
+
+    it('refuses agent approval and records the failed call', async () => {
+      const { registry } = createTestToolRegistry();
+      const result = await registry.call(
+        toolContext('agent'),
+        'approve_action',
+        { actionId: actionA },
+      );
+
+      expect(result).toMatchObject({
+        status: 'failure',
+        error: { code: 'approval_forbidden' },
+      });
+      const action = await getClient().query<{ status: string }>(
+        'SELECT status FROM app.actions WHERE id = $1',
+        [actionA],
+      );
+      expect(action.rows[0]?.status).toBe('proposed');
+      const audit = await getClient().query<{ reason: string; tool_calls: Array<{ status: string }> }>(
+        `SELECT reason, tool_calls FROM app.audit_log
+         WHERE tenant_id = $1 AND event = 'tool_call'
+         ORDER BY created_at DESC LIMIT 1`,
+        [tenantA],
+      );
+      expect(audit.rows[0]).toMatchObject({
+        reason: 'approval_forbidden',
+        tool_calls: [{ status: 'failure' }],
+      });
+    });
+
+    it('creates no action when policy verification hands off', async () => {
+      const { registry } = createTestToolRegistry();
+      const idempotencyKey = `rejected-${randomUUID()}`;
+      const result = await registry.call(
+        toolContext('agent'),
+        'propose_action',
+        {
+          ticketId: ticketA,
+          actionType: 'cancellation',
+          amountCents: null,
+          reason: 'Please cancel my plan.',
+          params: {},
+          idempotencyKey,
+        },
+      );
+
+      expect(result).toMatchObject({
+        status: 'success',
+        data: { verification: 'handoff', actionId: null, status: null },
+      });
+      const actions = await getClient().query(
+        'SELECT id FROM app.actions WHERE tenant_id = $1 AND idempotency_key = $2',
+        [tenantA, idempotencyKey],
+      );
+      expect(actions.rowCount).toBe(0);
+    });
+
+    it('executes a human-approved action once, even when approval is repeated', async () => {
+      const { executor, registry } = createTestToolRegistry();
+      const first = await registry.call(
+        toolContext('human'),
+        'approve_action',
+        { actionId: actionA },
+      );
+      const second = await registry.call(
+        toolContext('human'),
+        'approve_action',
+        { actionId: actionA },
+      );
+
+      expect(first).toMatchObject({
+        status: 'success',
+        data: { actionId: actionA, status: 'executed', alreadyExecuted: false },
+      });
+      expect(second).toMatchObject({
+        status: 'success',
+        data: { actionId: actionA, status: 'executed', alreadyExecuted: true },
+      });
+      expect(executor.calls).toHaveLength(1);
+      const events = await getClient().query<{ actor: string; to_status: string }>(
+        `SELECT actor, to_status FROM app.action_events
+         WHERE action_id = $1 AND actor = 'human' ORDER BY created_at, id`,
+        [actionA],
+      );
+      expect(events.rows.map(event => event.to_status).sort()).toEqual([
+        'approved',
+        'executed',
+        'executing',
+      ]);
+      expect(events.rows.every(event => event.actor === 'human')).toBe(true);
+    });
+
+    it('executes approved automatic proposals as the system actor and audits the call', async () => {
+      await getClient().query(
+        `INSERT INTO app.autonomy_settings (tenant_id, action_type, mode)
+         VALUES ($1, 'refund', 'automatic')
+         ON CONFLICT (tenant_id, action_type) DO UPDATE SET mode = EXCLUDED.mode`,
+        [tenantA],
+      );
+      const { executor, registry } = createTestToolRegistry();
+      const idempotencyKey = `automatic-${randomUUID()}`;
+      const result = await registry.call(
+        toolContext('agent'),
+        'propose_action',
+        {
+          ticketId: ticketA,
+          actionType: 'refund',
+          amountCents: 1000,
+          reason: 'Duplicate payment.',
+          params: {},
+          idempotencyKey,
+        },
+      );
+
+      expect(result).toMatchObject({
+        status: 'success',
+        data: { verification: 'approved', status: 'executed' },
+      });
+      expect(executor.calls).toHaveLength(1);
+      const events = await getClient().query<{ actor: string; to_status: string }>(
+        `SELECT actor, to_status FROM app.action_events
+         WHERE action_id = (SELECT id FROM app.actions WHERE tenant_id = $1 AND idempotency_key = $2)
+         ORDER BY created_at, id`,
+        [tenantA, idempotencyKey],
+      );
+      expect(events.rows.map(event => event.actor)).toEqual(['system', 'system', 'system']);
+      const audit = await getClient().query<{
+        actor: string;
+        event: string;
+        tool_calls: Array<{ tool: string; status: string; inputHash: string }>;
+      }>(
+        `SELECT actor, event, tool_calls FROM app.audit_log
+         WHERE tenant_id = $1 AND event = 'tool_call'
+         ORDER BY created_at DESC LIMIT 1`,
+        [tenantA],
+      );
+      expect(audit.rows[0]).toMatchObject({
+        actor: 'agent',
+        event: 'tool_call',
+        tool_calls: [{ tool: 'propose_action', status: 'success' }],
+      });
+      expect(audit.rows[0]?.tool_calls[0]?.inputHash).toMatch(/^[a-f0-9]{64}$/);
+    });
+
+    it('honors suggest autonomy without creating an action', async () => {
+      await getClient().query(
+        `INSERT INTO app.autonomy_settings (tenant_id, action_type, mode)
+         VALUES ($1, 'refund', 'suggest')
+         ON CONFLICT (tenant_id, action_type) DO UPDATE SET mode = EXCLUDED.mode`,
+        [tenantA],
+      );
+      const { registry } = createTestToolRegistry();
+      const idempotencyKey = `suggest-${randomUUID()}`;
+      const result = await registry.call(
+        toolContext('agent'),
+        'propose_action',
+        {
+          ticketId: ticketA,
+          actionType: 'refund',
+          amountCents: 1000,
+          reason: 'Duplicate payment.',
+          params: {},
+          idempotencyKey,
+        },
+      );
+
+      expect(result).toMatchObject({
+        status: 'success',
+        data: { verification: 'approved', status: 'suggested', actionId: null },
+      });
+      const actions = await getClient().query(
+        'SELECT id FROM app.actions WHERE tenant_id = $1 AND idempotency_key = $2',
+        [tenantA, idempotencyKey],
+      );
+      expect(actions.rowCount).toBe(0);
+    });
   });
 
   describe('policy persistence', () => {

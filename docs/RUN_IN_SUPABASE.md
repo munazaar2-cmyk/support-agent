@@ -37,6 +37,7 @@ Paste these migration files into the Supabase SQL Editor **in this exact order**
 | 4 | `packages/db/migrations/004_integrity_triggers.sql` | Adds the action state-machine trigger (legal transitions only), `updated_at` auto-update trigger, and append-only `audit_log` trigger. |
 | 5 | `packages/db/migrations/005_tenants_launch_only.sql` | Restricts tenant plans to the currently supported `launch` plan. |
 | 6 | `packages/db/migrations/006_policies.sql` | Adds versioned tenant policies and rules with forced RLS and one-active-policy-per-tenant enforcement. |
+| 7 | `packages/db/migrations/007_autonomy_settings.sql` | Adds per-tenant, per-action autonomy modes with forced RLS; defaults to `approve`. |
 
 ### Set the app_user password
 
@@ -63,7 +64,7 @@ WHERE nspname = 'app'
 ORDER BY relname;
 ```
 
-Expected: `rls_enabled = true` and `rls_forced = true` for all 8 application tables: `tenants`, `tickets`, `messages`, `actions`, `action_events`, `audit_log`, `policies`, and `policy_rules`.
+Expected: `rls_enabled = true` and `rls_forced = true` for all 9 application tables: `tenants`, `tickets`, `messages`, `actions`, `action_events`, `audit_log`, `policies`, `policy_rules`, and `autonomy_settings`.
 
 **Confirm app_user is not a superuser and has no BYPASSRLS:**
 
@@ -97,5 +98,6 @@ Expected: `can_use_schema = false` and `can_select_tickets = false` for both rol
 
 - The app connects as `app_user`, so RLS is enforced on every query. Tenant context is set via `SET LOCAL ROLE app_user` and `SELECT set_config('app.tenant_id', $1, true)` within a transaction.
 - `app_user` has `SELECT, INSERT, UPDATE` on `tenants`, `tickets`, `messages`, `actions` and `SELECT, INSERT` on `action_events`, `audit_log`. The `audit_log` trigger rejects UPDATE, DELETE, and TRUNCATE regardless of grants.
+- Migration 007 grants `app_user` access to tenant-scoped `autonomy_settings`; each action type defaults to `approve` unless the tenant configures another mode.
 - These migrations have been tested against the local Docker pgvector database but **have not yet been run against Supabase**.
 - Migration 005 (`packages/db/migrations/005_tenants_launch_only.sql`) restricts `tenants.plan` to `'launch'` only and is applied by the runner after 004.

@@ -2,7 +2,7 @@
 
 ## Current status
 
-Steps 1, 2, 2b, 3, 3b, and 4 are complete. Next: Step 5 — tool registry, executors, and autonomy levels.
+Steps 1, 2, 2b, 3, 3b, 4, and 5 are complete. Next: Step 6 — docs ingestion and `search_docs`.
 
 ## Steps
 
@@ -12,7 +12,7 @@ Steps 1, 2, 2b, 3, 3b, and 4 are complete. Next: Step 5 — tool registry, execu
 - [x] Step 3: database foundation — `app` schema, migrations, tenant tables, forced RLS, `app_user`, action-state triggers, append-only audit log, typed core contracts, and Docker integration tests
 - [x] Step 3b: migration runner — dry run by default, ordered transactional migrations, checksums, and Docker-only test mode
 - [x] Step 4: policy engine — deterministic evaluator, hard limits, versioned policies, default SaaS policy, forced RLS, and activation/archive repository
-- [ ] Step 5: tool registry, executors, and autonomy levels
+- [x] Step 5: tool registry, executors, and autonomy levels — typed registry, tenant-scoped support tools, fake providers, and forced-RLS autonomy settings
 - [ ] Step 6: docs ingestion and `search_docs`
 - [ ] Step 7: agent loop
 - [ ] Step 8: eval harness
@@ -46,6 +46,7 @@ Steps 1, 2, 2b, 3, 3b, and 4 are complete. Next: Step 5 — tool registry, execu
 - Migration 001 is restored byte-for-byte from commit `426c467`, the version matching the applied checksum on Supabase. With Windows `core.autocrlf=true`, its runner-equivalent CRLF SHA-256 begins `035e99bb`. Do not edit an applied migration; add a new numbered migration instead.
 - Migration 006 adds versioned policies and policy rules with forced tenant RLS. It has been validated only on the guarded Docker test database and must be applied to Supabase manually through the documented migration process.
 - Step 4 policy coverage: the evaluator rejects refunds above the amount paid, refunds outside the 14-day window, high-usage refunds, repeat refunds, and actions on cancelled subscriptions; cancellations require a retention offer and customer decline. The policy repository stores rules, loads the active version, and archives the former active version transactionally.
+- Step 5 support tools use customer references read from tenant-scoped ticket rows; tests verify model-supplied customer references are rejected. Proposals are checked against the active policy before action creation, and automatic actions execute as the system actor. Agent approvals are denied and logged; repeated approvals are idempotent; all calls are audited by input hash. `search_docs` remains a stub until Step 6. Migration 007 has been validated on the guarded Docker database but not applied to Supabase. Workspace typecheck and lint pass; all 224 tests pass across 11 files, including Docker integration tests.
 - SSL: migration runner uses `ssl: true` for remote (Supabase) connections instead of `{ rejectUnauthorized: false }`.
 - Supabase runbook: `docs/RUN_IN_SUPABASE.md` documents the migration runner as preferred, manual steps as fallback, the `ALTER ROLE app_user WITH PASSWORD` command, and check queries. Migrations 001-005 were applied to Supabase; the password and post-apply checks still need a rerun via `pnpm db:migrate --apply`.
 - Old prototype folders deleted.

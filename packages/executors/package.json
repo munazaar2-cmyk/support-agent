@@ -2,7 +2,7 @@
   "name": "@support-agent/executors",
   "private": true,
   "version": "0.1.0",
-  "description": "Stripe and app-API executors behind an interface scaffold (planned, not built)",
+  "description": "Account-provider and action-executor interfaces with test fakes",
   "type": "module",
   "exports": {
     ".": {
@@ -16,6 +16,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@support-agent/core": "workspace:*"
+    "@support-agent/core": "workspace:*",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43"
   }
 }
