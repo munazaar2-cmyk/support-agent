@@ -2,7 +2,7 @@
 
 ## Current status
 
-Steps 1, 2, 2b, 3, 3b, 4, and 5 are complete. Next: Step 6 — docs ingestion and `search_docs`.
+Steps 1, 2, 2b, 3, 3b, 4, 5, and 6 are complete. Next: Step 7 — agent loop.
 
 ## Steps
 
@@ -13,7 +13,7 @@ Steps 1, 2, 2b, 3, 3b, 4, and 5 are complete. Next: Step 6 — docs ingestion an
 - [x] Step 3b: migration runner — dry run by default, ordered transactional migrations, checksums, and Docker-only test mode
 - [x] Step 4: policy engine — deterministic evaluator, hard limits, versioned policies, default SaaS policy, forced RLS, and activation/archive repository
 - [x] Step 5: tool registry, executors, and autonomy levels — typed registry, tenant-scoped support tools, fake providers, and forced-RLS autonomy settings
-- [ ] Step 6: docs ingestion and `search_docs`
+- [x] Step 6: docs ingestion and `search_docs` — migration 008, fake/Gemini embedders, local/public ingestion, tenant-scoped semantic search, and injection-safe result formatting
 - [ ] Step 7: agent loop
 - [ ] Step 8: eval harness
 - [ ] MCP server — planned after Step 8
@@ -22,7 +22,7 @@ Steps 1, 2, 2b, 3, 3b, 4, and 5 are complete. Next: Step 6 — docs ingestion an
 
 - packageManager: pnpm@12.23.0, Node 20+ (engines), .nvmrc pins 24.19.0
 - TypeScript: strict ESM, module/moduleResolution NodeNext, noUncheckedIndexedAccess, verbatimModuleSyntax, allowImportingTsExtensions, esModuleInterop
-- Env loader: Zod `loadEnv()` in packages/core; required NODE_ENV, PORT, DATABASE_URL; optional TEST_DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY, GEMINI_MODEL, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, MCP_APPROVER_KEY; fail fast naming bad variable, never printing secrets
+- Env loader: Zod `loadEnv()` in packages/core; required NODE_ENV, PORT, DATABASE_URL; optional TEST_DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY, GEMINI_MODEL, GEMINI_EMBEDDING_MODEL, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, MCP_APPROVER_KEY; fail fast naming bad variable, never printing secrets
 - Logger: pino in packages/core, redacts secrets/tokens by key name (authorization, apiKey, GEMINI_API_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, MCP_APPROVER_KEY, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, DATABASE_URL, TEST_DATABASE_URL, password, token)
 - Tests: Vitest workspace; supertest for API; env unit tests in core; DB integration test + guard unit tests in db (21 tests total)
 - Database split: Supabase (DATABASE_URL) for dev/production; Docker pgvector (TEST_DATABASE_URL) for automated tests only. Never the reverse.
@@ -46,7 +46,11 @@ Steps 1, 2, 2b, 3, 3b, 4, and 5 are complete. Next: Step 6 — docs ingestion an
 - Migration 001 is restored byte-for-byte from commit `426c467`, the version matching the applied checksum on Supabase. With Windows `core.autocrlf=true`, its runner-equivalent CRLF SHA-256 begins `035e99bb`. Do not edit an applied migration; add a new numbered migration instead.
 - Migration 006 adds versioned policies and policy rules with forced tenant RLS. It has been validated only on the guarded Docker test database and must be applied to Supabase manually through the documented migration process.
 - Step 4 policy coverage: the evaluator rejects refunds above the amount paid, refunds outside the 14-day window, high-usage refunds, repeat refunds, and actions on cancelled subscriptions; cancellations require a retention offer and customer decline. The policy repository stores rules, loads the active version, and archives the former active version transactionally.
-- Step 5 support tools use customer references read from tenant-scoped ticket rows; tests verify model-supplied customer references are rejected. Proposals are checked against the active policy before action creation, and automatic actions execute as the system actor. Agent approvals are denied and logged; repeated approvals are idempotent; all calls are audited by input hash. `search_docs` remains a stub until Step 6. Migration 007 has been validated on the guarded Docker database but not applied to Supabase. Workspace typecheck and lint pass; all 224 tests pass across 11 files, including Docker integration tests.
+- Step 5 support tools use customer references read from tenant-scoped ticket rows; tests verify model-supplied customer references are rejected. Proposals are checked against the active policy before action creation, and automatic actions execute as the system actor. Agent approvals are denied and logged; repeated approvals are idempotent; all calls are audited by input hash. Migration 007 was validated on the guarded Docker database but not applied to Supabase.
+- Step 6 adds migration 008 for `documents` and `chunks`, forced RLS, `vector(768)`, and cosine HNSW indexing. The embedding model and supported dimensions were checked against [Google's embeddings documentation](https://ai.google.dev/gemini-api/docs/embeddings) and the installed `@google/genai` types; the embedder explicitly requests 768 output dimensions and requires `GEMINI_EMBEDDING_MODEL` with no hardcoded default.
+- Step 6 ingestion supports local `.md`, `.txt`, `.html`, and `.htm` files plus public HTTP(S) pages. URL fetching blocks non-public addresses, pins validated DNS results, revalidates redirects, honors robots.txt, and enforces timeouts and page/response-size limits. Unchanged documents do no embedding work; changed documents reuse identical chunk embeddings. Search is tenant-scoped, ranks with cosine similarity, applies a minimum score, and marks results as untrusted data while escaping embedded delimiters.
+- Step 6 CLI commands: `pnpm docs:ingest --tenant <uuid> --path <folder>` uses `FakeEmbedder`; `--live` requires `GEMINI_API_KEY` and `GEMINI_EMBEDDING_MODEL`. `pnpm db:seed-tenant --apply` creates a development tenant and default policy. Neither command was run against Supabase during implementation.
+- Step 6 verification: Docker guard accepted the local test database; workspace typecheck and lint passed; full `pnpm test` passed with 259 tests across 15 files. Integration tests applied migration 008 only to the guarded Docker database. No real Gemini API calls or Supabase connections were made. Nonsense queries return `no_confident_match`; an unchanged document generates zero embeddings, and a one-chunk edit re-embeds only that chunk.
 - SSL: migration runner uses `ssl: true` for remote (Supabase) connections instead of `{ rejectUnauthorized: false }`.
 - Supabase runbook: `docs/RUN_IN_SUPABASE.md` documents the migration runner as preferred, manual steps as fallback, the `ALTER ROLE app_user WITH PASSWORD` command, and check queries. Migrations 001-005 were applied to Supabase; the password and post-apply checks still need a rerun via `pnpm db:migrate --apply`.
 - Old prototype folders deleted.

@@ -1,4 +1,4 @@
-# Running the Step 3 schema in Supabase
+# Running schema migrations in Supabase
 
 The **preferred** way to apply the schema is the migration runner:
 
@@ -23,6 +23,19 @@ Before applying, the runner prints the target host and database name (never the 
 
 After applying, the runner reads `APP_USER_PASSWORD` from the environment (must be at least 16 characters, letters and numbers only), runs `ALTER ROLE app_user WITH PASSWORD` using safe quoting, and runs the three check queries below.
 
+## Step 6 docs ingestion
+
+Before live ingestion, add `GEMINI_API_KEY` and `GEMINI_EMBEDDING_MODEL` to the local `.env` by hand. The supported model verified for this implementation is `gemini-embedding-2`; the embedder requests 768 output dimensions. Never put the API key in source control or use it in tests.
+
+After migration 008 has been applied and the application `DATABASE_URL` authenticates as `app_user`:
+
+```bash
+pnpm db:seed-tenant --apply
+pnpm docs:ingest --tenant <printed-tenant-uuid> --path <local-help-docs-folder> --live
+```
+
+The seed command prints the tenant UUID and creates the default policy. Without `--live`, `docs:ingest` uses `FakeEmbedder`; automated tests always use fakes and the guarded Docker test database. Public URLs can be provided with repeated `--url <https-url>` arguments; they are subject to SSRF checks and robots.txt.
+
 ## Manual fallback: paste into Supabase SQL Editor
 
 Paste these migration files into the Supabase SQL Editor **in this exact order**, one at a time. Then set the `app_user` password and run the check queries.
@@ -38,6 +51,7 @@ Paste these migration files into the Supabase SQL Editor **in this exact order**
 | 5 | `packages/db/migrations/005_tenants_launch_only.sql` | Restricts tenant plans to the currently supported `launch` plan. |
 | 6 | `packages/db/migrations/006_policies.sql` | Adds versioned tenant policies and rules with forced RLS and one-active-policy-per-tenant enforcement. |
 | 7 | `packages/db/migrations/007_autonomy_settings.sql` | Adds per-tenant, per-action autonomy modes with forced RLS; defaults to `approve`. |
+| 8 | `packages/db/migrations/008_documents_and_chunks.sql` | Adds tenant-scoped documents and 768-dimensional pgvector chunks with cosine HNSW search and forced RLS. |
 
 ### Set the app_user password
 
@@ -64,7 +78,7 @@ WHERE nspname = 'app'
 ORDER BY relname;
 ```
 
-Expected: `rls_enabled = true` and `rls_forced = true` for all 9 application tables: `tenants`, `tickets`, `messages`, `actions`, `action_events`, `audit_log`, `policies`, `policy_rules`, and `autonomy_settings`.
+Expected: `rls_enabled = true` and `rls_forced = true` for all 11 application tables: `tenants`, `tickets`, `messages`, `actions`, `action_events`, `audit_log`, `policies`, `policy_rules`, `autonomy_settings`, `documents`, and `chunks`.
 
 **Confirm app_user is not a superuser and has no BYPASSRLS:**
 
@@ -99,5 +113,6 @@ Expected: `can_use_schema = false` and `can_select_tickets = false` for both rol
 - The app connects as `app_user`, so RLS is enforced on every query. Tenant context is set via `SET LOCAL ROLE app_user` and `SELECT set_config('app.tenant_id', $1, true)` within a transaction.
 - `app_user` has `SELECT, INSERT, UPDATE` on `tenants`, `tickets`, `messages`, `actions` and `SELECT, INSERT` on `action_events`, `audit_log`. The `audit_log` trigger rejects UPDATE, DELETE, and TRUNCATE regardless of grants.
 - Migration 007 grants `app_user` access to tenant-scoped `autonomy_settings`; each action type defaults to `approve` unless the tenant configures another mode.
-- These migrations have been tested against the local Docker pgvector database but **have not yet been run against Supabase**.
+- Migration 008 grants `app_user` tenant-scoped access to `documents` and `chunks`; vectors use 768 dimensions and cosine distance.
+- Migrations 001-005 were previously applied on Supabase. Migrations 006-008 have been validated only against the guarded local Docker pgvector database and still need to be applied to Supabase.
 - Migration 005 (`packages/db/migrations/005_tenants_launch_only.sql`) restricts `tenants.plan` to `'launch'` only and is applied by the runner after 004.

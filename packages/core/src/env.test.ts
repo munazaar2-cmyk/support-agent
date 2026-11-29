@@ -29,11 +29,13 @@ describe('loadEnv', () => {
     vi.stubEnv('SUPABASE_URL', 'https://example.supabase.co');
     vi.stubEnv('SUPABASE_ANON_KEY', 'anon-key');
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role-key');
+    vi.stubEnv('GEMINI_EMBEDDING_MODEL', 'gemini-embedding-2');
     const env = loadEnv();
     expect(env.TEST_DATABASE_URL).toBe('postgresql://localhost:5432/test');
     expect(env.SUPABASE_URL).toBe('https://example.supabase.co');
     expect(env.SUPABASE_ANON_KEY).toBe('anon-key');
     expect(env.SUPABASE_SERVICE_ROLE_KEY).toBe('service-role-key');
+    expect(env.GEMINI_EMBEDDING_MODEL).toBe('gemini-embedding-2');
   });
 
   it('omits optional Supabase variables when not set', () => {

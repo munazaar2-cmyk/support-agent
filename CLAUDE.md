@@ -4,7 +4,7 @@ SaaS Support Agent is a multi-tenant AI support agent for small SaaS companies. 
 
 ## Current state
 
-Steps 1, 2, and 2b are done. Step 3 adds the tenant database foundation: the `app` schema, numbered migrations, strict RLS, the non-superuser `app_user` role, tenant-scoped transactions, and the action state machine. Apply migrations to Supabase manually by following `docs/RUN_IN_SUPABASE.md`; automated tests use only the guarded Docker database. Next: Step 4 — docs/chunks, policies, `api_keys`, and agent runs.
+Steps 1 through 6 are complete. The tenant database foundation, policy engine, support tools, autonomy settings, and tenant-scoped docs ingestion/search are implemented. Apply migrations to Supabase manually by following `docs/RUN_IN_SUPABASE.md`; automated tests use only the guarded Docker database. Next: Step 7 — agent loop.
 
 ## Non-negotiable rules
 

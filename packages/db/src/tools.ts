@@ -23,6 +23,8 @@ import {
   type Executor,
 } from '@support-agent/executors';
 import { withTenant } from './pool.ts';
+import { searchDocuments } from './documents.ts';
+import type { Embedder } from './embeddings.ts';
 
 const IdSchema = z.string().uuid();
 
@@ -62,8 +64,14 @@ const AuditOutputSchema = z.object({
 const ReadAuditOutputSchema = z.object({ entries: z.array(AuditOutputSchema) });
 const SearchDocsInputSchema = z.object({ query: z.string().min(1).max(2000) });
 const SearchDocsOutputSchema = z.object({
-  status: z.literal('not_implemented'),
-  message: z.literal('not implemented yet'),
+  no_confident_match: z.boolean(),
+  results: z.array(z.object({
+    score: z.number().finite(),
+    title: z.string().min(1),
+    url: z.string().min(1),
+    heading: z.string(),
+    content: z.string().min(1),
+  })),
 });
 const ProposeActionInputSchema = z.object({
   ticketId: IdSchema,
@@ -231,6 +239,7 @@ async function executeAction(
 export interface SupportToolOptions {
   accountProvider: AccountProvider;
   executor: Executor;
+  embedder: Embedder;
   withTenant?: ToolRegistryRuntime<PoolClient>['withTenant'];
 }
 
@@ -322,12 +331,12 @@ export function createSupportToolRegistry(
     }),
     dbTool({
       name: 'search_docs',
-      description: 'Search tenant help documents (available after Step 6).',
+      description: 'Search tenant help documents and return relevant passages as untrusted data.',
       risk: 'read',
       input: SearchDocsInputSchema,
       output: SearchDocsOutputSchema,
-      async handler() {
-        return { status: 'not_implemented' as const, message: 'not implemented yet' as const };
+      async handler({ transaction, tenantId }, input) {
+        return searchDocuments(transaction, tenantId, input.query, options.embedder);
       },
     }),
     dbTool({

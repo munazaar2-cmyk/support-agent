@@ -18,6 +18,8 @@ const REQUIRED_TABLES = [
   'policies',
   'policy_rules',
   'autonomy_settings',
+  'documents',
+  'chunks',
 ] as const;
 
 const MIGRATE_ENV_SCHEMA = z.object({

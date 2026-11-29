@@ -15,9 +15,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "db:migrate": "tsx src/migrate.ts",
-    "db:migrate:test": "tsx src/migrate.ts --test"
+    "db:migrate:test": "tsx src/migrate.ts --test",
+    "docs:ingest": "tsx src/docs-ingest-cli.ts",
+    "db:seed-tenant": "tsx src/seed-tenant-cli.ts"
   },
   "dependencies": {
+    "@google/genai": "^2.32.0",
     "@support-agent/core": "workspace:*",
     "@support-agent/executors": "workspace:*",
     "dotenv": "^16.4.7",

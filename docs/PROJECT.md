@@ -1,6 +1,6 @@
 # SaaS Support Agent — Project Specification
 
-Status: **Steps 1, 2, 2b, 3, 3b, and 4 complete.** The deterministic policy engine and versioned policy storage are implemented. Next is Step 5: tool registry, executors, and autonomy levels.
+Status: **Steps 1 through 6 complete.** The deterministic policy engine, support tools, autonomy settings, and docs ingestion/search are implemented. Next is Step 7: the agent loop.
 
 ## Product
 
@@ -38,7 +38,7 @@ Every capability is a typed tool. The built-in agent, the dashboard, and custome
 pnpm TypeScript monorepo.
 
 - `packages/core` — types, action state machine, Zod database schemas, policy engine, tool registry (**implemented foundation**: env validation, pino logger, action contracts, deterministic policy evaluator)
-- `packages/db` — Postgres, migrations, RLS, pgvector (**implemented foundation**: pg pool, test-database guard, tenant transaction helper, schema migrations, policy storage, and integration tests)
+- `packages/db` — Postgres, migrations, RLS, pgvector (**implemented**: pg pool, test-database guard, tenant transaction helper, policy storage, docs/chunks with 768-dimensional embeddings, ingestion, search, and integration tests)
 - `packages/agent` — Gemini agent loop (**scaffolded placeholder only**)
 - `packages/mcp` — MCP server over Streamable HTTP, one Server per session (**scaffolded placeholder only**)
 - `packages/executors` — Stripe and app-API behind an interface (**scaffolded placeholder only**)
@@ -56,6 +56,10 @@ pnpm TypeScript monorepo.
 - New actions must start as `proposed`; state transitions are enforced both by the database trigger and the typed state machine in `packages/core`. Each valid transition writes an `action_events` row. Audit-log update, delete, and truncate are blocked by triggers.
 - `withTenant(tenantId, fn)` validates the UUID and runs its callback in a transaction with the tenant context set locally.
 - Numbered migration files are in `packages/db/migrations/`. Apply them to Supabase manually in the order documented in `docs/RUN_IN_SUPABASE.md`; automated tests must use the guarded Docker test database only.
+- Migration 008 adds tenant-scoped `documents` and `chunks` with forced RLS, 768-dimensional pgvector embeddings, and cosine HNSW indexing.
+- The docs CLI ingests local Markdown, text, and HTML files or public HTTP(S) URLs. Public URL ingestion validates resolved addresses and redirects, enforces robots.txt, timeouts, page limits, and response-size limits.
+- `search_docs` returns tenant-filtered, score-thresholded passages. Results are labeled as untrusted document data, with embedded boundary markers escaped.
+- The Gemini embedder requires an explicit `GEMINI_EMBEDDING_MODEL`; tests and default CLI ingestion use a deterministic fake and never call Gemini.
 
 ## The 7 tools
 
@@ -93,4 +97,4 @@ Policy rules are versioned per tenant and include conditions, an outcome (allow,
 
 ## Next steps
 
-Step 5 adds the tool registry, executors, and autonomy levels. Step 6 adds tenant-scoped docs and chunks using pgvector; Step 7 adds the agent loop; Step 8 adds the eval harness. Policies and policy rules are implemented in migration 006.
+Steps 5 and 6 add the tool registry/autonomy settings and tenant-scoped docs ingestion/search. Step 7 adds the agent loop; Step 8 adds the eval harness. Policies and policy rules are implemented in migration 006.
