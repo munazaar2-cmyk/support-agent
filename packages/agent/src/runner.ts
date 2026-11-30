@@ -193,8 +193,16 @@ function parseDecision(text: string): AgentDecision | null {
   }
 }
 
-function safeModelMessage(role: AgentMessage['role'], parts: AgentPart[]): AgentMessage {
-  return AgentMessageSchema.parse({ role, parts });
+function safeModelMessage(
+  role: AgentMessage['role'],
+  parts: AgentPart[],
+  originalParts?: AgentMessage['originalParts'],
+): AgentMessage {
+  return AgentMessageSchema.parse({
+    role,
+    parts,
+    ...(originalParts === undefined ? {} : { originalParts }),
+  });
 }
 
 function toolFailure(error: string): ToolCallResult {
@@ -386,7 +394,7 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
       if (repairOnly) {
         return handoff('invalid_repair_response');
       }
-      messages.push(safeModelMessage('model', response.parts));
+      messages.push(safeModelMessage('model', response.parts, response.originalParts));
       const functionResponses: AgentPart[] = [];
       for (const call of calls) {
         toolCallNumber += 1;
@@ -472,7 +480,7 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
       }
       repairAttempted = true;
       repairOnly = true;
-      messages.push(safeModelMessage('model', response.parts));
+      messages.push(safeModelMessage('model', response.parts, response.originalParts));
       messages.push(safeModelMessage('user', [{
         type: 'text',
         text: 'Your previous response was invalid. Return exactly one valid decision JSON object. Do not call tools.',

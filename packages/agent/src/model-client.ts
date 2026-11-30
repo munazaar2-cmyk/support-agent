@@ -26,9 +26,16 @@ export const AgentPartSchema = z.discriminatedUnion('type', [
 
 export type AgentPart = z.infer<typeof AgentPartSchema>;
 
+function isGooglePart(value: unknown): value is Part {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const OriginalModelPartsSchema = z.array(z.custom<Part>(isGooglePart));
+
 export const AgentMessageSchema = z.object({
   role: z.enum(['user', 'model']),
   parts: z.array(AgentPartSchema).min(1),
+  originalParts: OriginalModelPartsSchema.optional(),
 }).strict();
 
 export type AgentMessage = z.infer<typeof AgentMessageSchema>;
@@ -42,6 +49,7 @@ export type ModelRequest = z.infer<typeof ModelRequestSchema>;
 
 export const ModelResponseSchema = z.object({
   parts: z.array(AgentPartSchema).min(1),
+  originalParts: OriginalModelPartsSchema.optional(),
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
 }).strict();
@@ -154,6 +162,13 @@ function toGooglePart(part: AgentPart): Part {
   };
 }
 
+export function toGoogleContent(message: AgentMessage): Content {
+  return {
+    role: message.role,
+    parts: message.originalParts ?? message.parts.map(toGooglePart),
+  };
+}
+
 export class GeminiModelClient implements ModelClient {
   private readonly client: GoogleGenAI;
 
@@ -166,10 +181,7 @@ export class GeminiModelClient implements ModelClient {
 
   async generate(request: ModelRequest): Promise<ModelResponse> {
     const validatedRequest = ModelRequestSchema.parse(request);
-    const contents: Content[] = validatedRequest.messages.map(message => ({
-      role: message.role,
-      parts: message.parts.map(toGooglePart),
-    }));
+    const contents: Content[] = validatedRequest.messages.map(toGoogleContent);
     const response = await this.client.models.generateContent({
       model: this.model,
       contents,
@@ -220,6 +232,7 @@ export class GeminiModelClient implements ModelClient {
     }
     return ModelResponseSchema.parse({
       parts,
+      originalParts: candidateParts,
       inputTokens: usage.data.promptTokenCount,
       outputTokens: usage.data.candidatesTokenCount,
     });

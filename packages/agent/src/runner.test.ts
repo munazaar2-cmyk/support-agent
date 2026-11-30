@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import type { Part } from '@google/genai';
 import type { ToolCallResult } from '@support-agent/core';
 import type { AgentTicket, StoredAgentRun } from '@support-agent/db';
 import { AccountNotFoundError } from '@support-agent/executors';
 import {
   FakeModelClient,
   type ModelResponse,
+  toGoogleContent,
 } from './model-client.ts';
 import {
   type AgentDecision,
@@ -161,6 +163,110 @@ function searchSuccess(noConfidentMatch = false): ToolCallResult {
 }
 
 describe('runAgent', () => {
+  it('replays signed model parts verbatim across parallel and multi-step tool calls', async () => {
+    const firstModelParts: Part[] = [
+      { text: 'I will check the docs.', thoughtSignature: 'text-signature-1' },
+      {
+        functionCall: { name: 'search_docs', args: { query: 'billing' }, id: 'call-search' },
+        thoughtSignature: 'call-signature-search',
+      },
+      {
+        functionCall: { name: 'get_policy', args: {}, id: 'call-policy' },
+        thoughtSignature: 'call-signature-policy',
+      },
+    ];
+    const secondModelParts: Part[] = [{
+      functionCall: { name: 'list_tickets', args: {}, id: 'call-list' },
+      thoughtSignature: 'call-signature-list',
+    }];
+    const harness = makeHarness(
+      makeTicket(),
+      [
+        {
+          parts: [
+            {
+              type: 'function_call',
+              name: 'search_docs',
+              args: { query: 'billing' },
+              id: 'call-search',
+            },
+            { type: 'function_call', name: 'get_policy', args: {}, id: 'call-policy' },
+          ],
+          originalParts: firstModelParts,
+          inputTokens: 10,
+          outputTokens: 10,
+        },
+        {
+          parts: [{ type: 'function_call', name: 'list_tickets', args: {}, id: 'call-list' }],
+          originalParts: secondModelParts,
+          inputTokens: 10,
+          outputTokens: 10,
+        },
+        {
+          parts: [{ type: 'text', text: JSON.stringify(decision('answer')) }],
+          inputTokens: 10,
+          outputTokens: 10,
+        },
+      ],
+      async call => {
+        if (call.name === 'search_docs') {
+          return searchSuccess();
+        }
+        if (call.name === 'get_policy') {
+          return { status: 'success', data: { version: null, rules: [] } };
+        }
+        return { status: 'success', data: { tickets: [] } };
+      },
+    );
+
+    await expect(harness.run).resolves.toMatchObject({ status: 'completed' });
+    const firstReplay = harness.modelClient.requests[1]?.messages[1];
+    expect(firstReplay?.originalParts).toEqual(firstModelParts);
+    expect(firstReplay?.parts.map(part => part.type)).toEqual([
+      'function_call',
+      'function_call',
+    ]);
+    expect(harness.modelClient.requests[1]?.messages[2]?.parts.map(part =>
+      part.type === 'function_response' ? part.name : '',
+    )).toEqual(['search_docs', 'get_policy']);
+
+    const secondReplay = harness.modelClient.requests[2]?.messages[3];
+    expect(secondReplay?.originalParts).toEqual(secondModelParts);
+    expect(harness.modelClient.requests[2]?.messages[4]?.parts.map(part =>
+      part.type === 'function_response' ? part.name : '',
+    )).toEqual(['list_tickets']);
+    if (firstReplay) {
+      expect(toGoogleContent(firstReplay).parts).toEqual(firstModelParts);
+    }
+  });
+
+  it('does not invent a thought signature when the model did not return one', async () => {
+    const originalParts: Part[] = [{
+      functionCall: { name: 'get_policy', args: {}, id: 'call-policy' },
+    }];
+    const harness = makeHarness(
+      makeTicket(),
+      [
+        {
+          parts: [{ type: 'function_call', name: 'get_policy', args: {}, id: 'call-policy' }],
+          originalParts,
+          inputTokens: 10,
+          outputTokens: 10,
+        },
+        textResponse(decision('answer')),
+      ],
+      async () => ({ status: 'success', data: { version: null, rules: [] } }),
+    );
+
+    await expect(harness.run).resolves.toMatchObject({ status: 'completed' });
+    const replay = harness.modelClient.requests[1]?.messages[1];
+    expect(replay?.originalParts).toEqual(originalParts);
+    expect(replay?.originalParts?.[0]).not.toHaveProperty('thoughtSignature');
+    if (replay) {
+      expect(toGoogleContent(replay).parts?.[0]).not.toHaveProperty('thoughtSignature');
+    }
+  });
+
   it('only supplies fake account facts to the explicitly seeded development ticket', async () => {
     const developmentTicket = {
       ...makeTicket(),
