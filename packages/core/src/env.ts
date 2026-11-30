@@ -12,9 +12,15 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATABASE_URL: z.string().url(),
   TEST_DATABASE_URL: z.string().optional(),
-  GEMINI_API_KEY: z.string().min(1).optional(),
+  GEMINI_API_KEY: z.preprocess(
+    value => value === '' ? undefined : value,
+    z.string().min(1).optional(),
+  ),
   GEMINI_MODEL: z.string().optional(),
-  GEMINI_EMBEDDING_MODEL: z.string().min(1).optional(),
+  GEMINI_EMBEDDING_MODEL: z.preprocess(
+    value => value === '' ? undefined : value,
+    z.string().min(1).optional(),
+  ),
   SUPABASE_URL: z.string().url().optional(),
   SUPABASE_ANON_KEY: z.string().min(1).optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),

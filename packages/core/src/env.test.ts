@@ -55,6 +55,14 @@ describe('loadEnv', () => {
     expect(env.SUPABASE_SERVICE_ROLE_KEY).toBeUndefined();
   });
 
+  it('treats blank optional Gemini settings as unset', () => {
+    vi.stubEnv('GEMINI_API_KEY', '');
+    vi.stubEnv('GEMINI_EMBEDDING_MODEL', '');
+    const env = loadEnv();
+    expect(env.GEMINI_API_KEY).toBeUndefined();
+    expect(env.GEMINI_EMBEDDING_MODEL).toBeUndefined();
+  });
+
   it('throws a clear message naming the missing required variable', () => {
     vi.unstubAllEnvs();
     delete process.env.DATABASE_URL;

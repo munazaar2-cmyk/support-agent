@@ -16,18 +16,13 @@ import {
 } from '@support-agent/executors';
 import { GeminiModelClient, FakeModelClient } from './model-client.ts';
 import { createDevelopmentAccountProvider } from './development-fixtures.ts';
+import { parseAgentCliEnv } from './agent-cli-env.ts';
 import { runAgent } from './runner.ts';
 
 const ArgumentsSchema = z.object({
   ticketId: z.string().uuid(),
   live: z.boolean(),
 }).strict();
-const LiveConfigSchema = z.object({
-  GEMINI_API_KEY: z.string().min(1),
-  GEMINI_MODEL: z.string().trim().min(1),
-  GEMINI_EMBEDDING_MODEL: z.string().trim().min(1),
-}).strict();
-
 function parseArguments(args: readonly string[]) {
   let ticketId: string | undefined;
   let live = false;
@@ -84,7 +79,8 @@ async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
   try {
     const env = loadDbCliEnv();
-    const liveConfig = args.live ? LiveConfigSchema.parse(env) : null;
+    const cliEnv = parseAgentCliEnv(env, args.live);
+    const liveConfig = cliEnv.live ? cliEnv : null;
     const ticket = await loadAgentTicket(args.ticketId);
     if (!ticket) {
       throw new Error('Ticket was not found or is not accessible.');
