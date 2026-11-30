@@ -2,7 +2,7 @@
   "name": "@support-agent/agent",
   "private": true,
   "version": "0.1.0",
-  "description": "Gemini agent loop scaffold (planned, not built)",
+  "description": "Tenant-scoped support agent loop",
   "type": "module",
   "exports": {
     ".": {
@@ -13,10 +13,19 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --config vitest.config.ts",
+    "agent:run": "tsx src/agent-cli.ts",
+    "db:seed-ticket": "tsx src/seed-ticket-cli.ts"
   },
   "dependencies": {
+    "@google/genai": "^2.32.0",
     "@support-agent/core": "workspace:*",
-    "@support-agent/db": "workspace:*"
+    "@support-agent/db": "workspace:*",
+    "@support-agent/executors": "workspace:*",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "tsx": "^4.23.15"
   }
 }

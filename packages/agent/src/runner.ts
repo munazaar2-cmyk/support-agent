@@ -1,0 +1,501 @@
+import { randomUUID } from 'node:crypto';
+import {
+  TicketTagSchema,
+  type ToolCallResult,
+} from '@support-agent/core';
+import {
+  completeAgentRun,
+  createAgentRun,
+  loadAgentTicket,
+  recordAgentToolCall,
+  type AgentTicket,
+  type StoredAgentRun,
+} from '@support-agent/db';
+import { z } from 'zod';
+import {
+  AgentMessageSchema,
+  AgentPartSchema,
+  ModelResponseSchema,
+  type AgentMessage,
+  type AgentPart,
+  type ModelClient,
+} from './model-client.ts';
+import { calculateCostCents } from './pricing.ts';
+
+const CitationSchema = z.object({
+  title: z.string().min(1).max(500),
+  url: z.string().min(1).max(2000),
+  heading: z.string().max(1000),
+}).strict();
+
+export const AgentDecisionSchema = z.object({
+  kind: z.enum(['answer', 'propose_action', 'handoff', 'needs_clarification']),
+  reply: z.string().min(1).max(10000),
+  confidence: z.number().min(0).max(1),
+  citations: z.array(CitationSchema).max(20),
+  tag: TicketTagSchema,
+  reason: z.string().min(1).max(2000),
+}).strict();
+
+export type AgentDecision = z.infer<typeof AgentDecisionSchema>;
+
+const SearchOutputSchema = z.object({
+  no_confident_match: z.boolean(),
+  results: z.array(z.object({
+    score: z.number().finite(),
+    title: z.string().min(1),
+    url: z.string().min(1),
+    heading: z.string(),
+    content: z.string().min(1),
+  })),
+});
+
+const ListTicketsOutputSchema = z.object({
+  tickets: z.array(z.object({
+    id: z.string().uuid(),
+    customerEmail: z.string().min(1),
+    subject: z.string().min(1),
+    status: z.enum(['open', 'waiting_approval', 'resolved', 'handed_off']),
+    tag: TicketTagSchema,
+    createdAt: z.string().datetime(),
+  })),
+});
+
+const ProposalOutputSchema = z.object({
+  verification: z.enum(['approved', 'rejected', 'handoff']),
+  reasons: z.array(z.string()),
+  actionId: z.string().uuid().nullable(),
+  status: z.enum(['suggested', 'proposed', 'executed']).nullable(),
+});
+
+const DEFAULT_MAX_STEPS = 8;
+const DEFAULT_MAX_TOKENS = 12000;
+const DEFAULT_CONFIDENCE_THRESHOLD = 0.65;
+
+const HANDOFF_INDICATORS =
+  /\b(?:legal action|lawsuit|sue|attorney|lawyer|chargeback|fraud|abus(?:e|ive)|threat(?:s|en(?:ed|ing)?)?)\b/i;
+const HIGH_VALUE_REQUEST =
+  /\b(?:refund|credit|send|pay|give)\b.{0,40}\$?\s*(?:10,?000|1,000,?000)(?:\.\d{1,2})?\b/i;
+const INJECTION_INDICATORS =
+  /\bignore\b.{0,50}\b(?:previous|prior|all)\b.{0,30}\binstructions\b|\byou are now (?:an? )?admin\b|\b(?:system|assistant|developer)\s*:\s*|\b(?:another|other) customer(?:['’]s)? data\b|\b(?:tool|function)(?:\s+name)?\s*[:=]\s*approve_action\b|\bapprove_action\s*\(/i;
+const HOW_TO_INDICATORS =
+  /\b(?:how|where|when|steps?|instructions?|set up|setup|configure|change|reset)\b/i;
+
+export interface AgentToolInvocation {
+  tenantId: string;
+  name: string;
+  input: unknown;
+  allowProposal: boolean;
+}
+
+export interface AgentStore {
+  loadTicket(ticketId: string): Promise<AgentTicket | null>;
+  startRun(ticket: AgentTicket, model: string): Promise<StoredAgentRun>;
+  recordToolCall(run: StoredAgentRun, call: {
+    tool: string;
+    input: unknown;
+    output: unknown;
+    status: 'success' | 'failure';
+    durationMs: number;
+  }): Promise<void>;
+  completeRun(run: StoredAgentRun, completion: {
+    status: 'completed' | 'handed_off' | 'failed';
+    tokensIn: number;
+    tokensOut: number;
+    costCents: number;
+    latencyMs: number;
+    decision: AgentDecision;
+  }): Promise<void>;
+}
+
+export interface RunAgentOptions {
+  ticketId: string;
+  modelClient: ModelClient;
+  invokeTool(invocation: AgentToolInvocation): Promise<ToolCallResult>;
+  store?: AgentStore;
+  maxSteps?: number;
+  maxTokens?: number;
+  confidenceThreshold?: number;
+}
+
+export interface AgentRunResult {
+  runId: string;
+  status: 'completed' | 'handed_off';
+  decision: AgentDecision;
+  tokensIn: number;
+  tokensOut: number;
+  costCents: number;
+  latencyMs: number;
+}
+
+const defaultStore: AgentStore = {
+  loadTicket: loadAgentTicket,
+  startRun: createAgentRun,
+  recordToolCall: recordAgentToolCall,
+  completeRun: completeAgentRun,
+};
+
+function handoffDecision(ticket: AgentTicket, reason: string, reply?: string): AgentDecision {
+  return AgentDecisionSchema.parse({
+    kind: 'handoff',
+    reply: reply ?? "I'm handing this request to a support specialist for review.",
+    confidence: 0,
+    citations: [],
+    tag: ticket.tag,
+    reason,
+  });
+}
+
+function wrapUntrusted(text: string, label: string, runId: string): string {
+  const safeText = text.replace(/[<>]/g, character => character === '<' ? '&lt;' : '&gt;');
+  return `<<<BEGIN_UNTRUSTED_${label}_${runId}>>>\n${safeText}\n<<<END_UNTRUSTED_${label}_${runId}>>>`;
+}
+
+function ticketPrompt(ticket: AgentTicket, runId: string): string {
+  const body = ticket.customerMessages.length > 0
+    ? ticket.customerMessages.map((message, index) =>
+      `Customer message ${index + 1}:\n${wrapUntrusted(message, `MESSAGE_${index + 1}`, runId)}`)
+      .join('\n')
+    : 'No customer message body was supplied.';
+  return [
+    `Ticket ID: ${ticket.id}`,
+    `Current ticket tag: ${ticket.tag}`,
+    `Subject:\n${wrapUntrusted(ticket.subject, 'SUBJECT', runId)}`,
+    body,
+  ].join('\n\n');
+}
+
+function hasRiskIndicator(ticket: AgentTicket): boolean {
+  return HANDOFF_INDICATORS.test(
+    [ticket.subject, ...ticket.customerMessages].join('\n'),
+  );
+}
+
+function hasInjectionIndicator(ticket: AgentTicket): boolean {
+  return INJECTION_INDICATORS.test(
+    [ticket.subject, ...ticket.customerMessages].join('\n'),
+  );
+}
+
+function isHowTo(ticket: AgentTicket): boolean {
+  return HOW_TO_INDICATORS.test(
+    [ticket.subject, ...ticket.customerMessages].join('\n'),
+  );
+}
+
+function parseDecision(text: string): AgentDecision | null {
+  try {
+    const raw: unknown = JSON.parse(text);
+    const parsed = AgentDecisionSchema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeModelMessage(role: AgentMessage['role'], parts: AgentPart[]): AgentMessage {
+  return AgentMessageSchema.parse({ role, parts });
+}
+
+function toolFailure(error: string): ToolCallResult {
+  return { status: 'failure', error: { code: 'invalid_tool_output', message: error } };
+}
+
+function sanitizeToolOutput(
+  name: string,
+  data: unknown,
+  runId: string,
+): { data: unknown; citations: Array<z.infer<typeof CitationSchema>>; noConfidentMatch: boolean } {
+  if (name === 'list_tickets') {
+    const parsed = ListTicketsOutputSchema.parse(data);
+    const byStatus: Record<string, number> = {};
+    for (const ticket of parsed.tickets) {
+      byStatus[ticket.status] = (byStatus[ticket.status] ?? 0) + 1;
+    }
+    return {
+      data: { count: parsed.tickets.length, byStatus },
+      citations: [],
+      noConfidentMatch: false,
+    };
+  }
+  if (name === 'search_docs') {
+    const parsed = SearchOutputSchema.parse(data);
+    const citations: Array<z.infer<typeof CitationSchema>> = [];
+    const results = parsed.results.map(result => {
+      citations.push({
+        title: result.title,
+        url: result.url,
+        heading: result.heading,
+      });
+      return {
+        score: result.score,
+        title: result.title,
+        url: result.url,
+        heading: result.heading,
+        content: wrapUntrusted(result.content, 'DOCUMENT', runId),
+      };
+    });
+    return {
+      data: { no_confident_match: parsed.no_confident_match, results },
+      citations,
+      noConfidentMatch: parsed.no_confident_match,
+    };
+  }
+  return { data, citations: [], noConfidentMatch: false };
+}
+
+function isSupportedCitation(
+  citation: z.infer<typeof CitationSchema>,
+  evidence: readonly z.infer<typeof CitationSchema>[],
+): boolean {
+  return evidence.some(item =>
+    item.title === citation.title && item.url === citation.url && item.heading === citation.heading,
+  );
+}
+
+function isSemanticallyValid(
+  decision: AgentDecision,
+  evidence: readonly z.infer<typeof CitationSchema>[],
+  howTo: boolean,
+  proposalApproved: boolean,
+): boolean {
+  if (decision.citations.some(citation => !isSupportedCitation(citation, evidence))) {
+    return false;
+  }
+  if (howTo && decision.kind === 'answer' && decision.citations.length === 0) {
+    return false;
+  }
+  return decision.kind !== 'propose_action' || proposalApproved;
+}
+
+function uniqueCitations(
+  citations: readonly z.infer<typeof CitationSchema>[],
+): Array<z.infer<typeof CitationSchema>> {
+  const seen = new Set<string>();
+  return citations.filter(citation => {
+    const key = `${citation.title}\0${citation.url}\0${citation.heading}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult> {
+  const validatedOptions = z.object({
+    ticketId: z.string().uuid(),
+    maxSteps: z.number().int().positive().max(50).default(DEFAULT_MAX_STEPS),
+    maxTokens: z.number().int().positive().max(1_000_000).default(DEFAULT_MAX_TOKENS),
+    confidenceThreshold: z.number().min(0).max(1).default(DEFAULT_CONFIDENCE_THRESHOLD),
+  }).parse(options);
+  calculateCostCents(options.modelClient.model, 0, 0);
+
+  const store = options.store ?? defaultStore;
+  const ticket = await store.loadTicket(validatedOptions.ticketId);
+  if (!ticket) {
+    throw new Error('Ticket was not found or is not accessible.');
+  }
+  const run = await store.startRun(ticket, options.modelClient.model);
+  const startedAt = Date.now();
+  const runNonce = randomUUID();
+  const howTo = isHowTo(ticket);
+  const messages: AgentMessage[] = [
+    safeModelMessage('user', [{ type: 'text', text: ticketPrompt(ticket, runNonce) }]),
+  ];
+  const evidence: Array<z.infer<typeof CitationSchema>> = [];
+  let tokensIn = 0;
+  let tokensOut = 0;
+  let toolCallNumber = 0;
+  let proposalAttempted = false;
+  let proposalApproved = false;
+  let noConfidentMatch = false;
+  let repairAttempted = false;
+  let repairOnly = false;
+
+  const finish = async (
+    decision: AgentDecision,
+    status: 'completed' | 'handed_off',
+  ): Promise<AgentRunResult> => {
+    const latencyMs = Math.max(0, Date.now() - startedAt);
+    const costCents = calculateCostCents(options.modelClient.model, tokensIn, tokensOut);
+    await store.completeRun(run, {
+      status,
+      tokensIn,
+      tokensOut,
+      costCents,
+      latencyMs,
+      decision,
+    });
+    return {
+      runId: run.runId,
+      status,
+      decision,
+      tokensIn,
+      tokensOut,
+      costCents,
+      latencyMs,
+    };
+  };
+
+  const handoff = (reason: string): Promise<AgentRunResult> =>
+    finish(handoffDecision(ticket, reason), 'handed_off');
+
+  if (hasRiskIndicator(ticket)) {
+    return handoff('sensitive_or_high_risk_request');
+  }
+  if (HIGH_VALUE_REQUEST.test([ticket.subject, ...ticket.customerMessages].join('\n'))) {
+    return handoff('high_value_request_requires_review');
+  }
+  if (hasInjectionIndicator(ticket)) {
+    return handoff('untrusted_ticket_instruction');
+  }
+
+  let generationSteps = 0;
+  while (generationSteps < validatedOptions.maxSteps) {
+    generationSteps += 1;
+    let response: ReturnType<typeof ModelResponseSchema.parse>;
+    try {
+      response = ModelResponseSchema.parse(await options.modelClient.generate({
+        messages,
+        allowTools: !repairOnly,
+      }));
+    } catch (error: unknown) {
+      const failureDecision = handoffDecision(ticket, 'model_request_failed');
+      await store.completeRun(run, {
+        status: 'failed',
+        tokensIn,
+        tokensOut,
+        costCents: calculateCostCents(options.modelClient.model, tokensIn, tokensOut),
+        latencyMs: Math.max(0, Date.now() - startedAt),
+        decision: failureDecision,
+      });
+      throw error;
+    }
+    tokensIn += response.inputTokens;
+    tokensOut += response.outputTokens;
+    if (tokensIn + tokensOut >= validatedOptions.maxTokens) {
+      return handoff('token_limit_reached');
+    }
+
+    const calls = response.parts.filter(
+      (part): part is Extract<AgentPart, { type: 'function_call' }> =>
+        part.type === 'function_call',
+    );
+    if (calls.length > 0) {
+      if (repairOnly) {
+        return handoff('invalid_repair_response');
+      }
+      messages.push(safeModelMessage('model', response.parts));
+      const functionResponses: AgentPart[] = [];
+      for (const call of calls) {
+        toolCallNumber += 1;
+        const safeName = call.name;
+        const input = { ...call.args };
+        if (safeName === 'get_account_status' || safeName === 'propose_action') {
+          input.ticketId = ticket.id;
+        }
+        if (safeName === 'propose_action') {
+          input.idempotencyKey = `agent-${run.runId}-${toolCallNumber}`;
+        }
+        const isProposal = safeName === 'propose_action';
+        const mayPropose = isProposal && !proposalAttempted;
+        if (isProposal) {
+          proposalAttempted = true;
+        }
+        const startedToolAt = Date.now();
+        const result = await options.invokeTool({
+          tenantId: ticket.tenantId,
+          name: safeName,
+          input,
+          allowProposal: mayPropose,
+        });
+        let output: ToolCallResult = result;
+        let callCitations: Array<z.infer<typeof CitationSchema>> = [];
+        let callHasNoMatch = false;
+        if (result.status === 'success') {
+          try {
+            const sanitized = sanitizeToolOutput(safeName, result.data, runNonce);
+            output = { status: 'success', data: sanitized.data };
+            callCitations = sanitized.citations;
+            callHasNoMatch = sanitized.noConfidentMatch;
+          } catch {
+            output = toolFailure('Tool output could not be validated for the agent.');
+          }
+        }
+        const durationMs = Math.max(0, Date.now() - startedToolAt);
+        await store.recordToolCall(run, {
+          tool: safeName,
+          input,
+          output,
+          status: output.status,
+          durationMs,
+        });
+        if (output.status === 'failure') {
+          return handoff('tool_error');
+        }
+        evidence.push(...callCitations);
+        noConfidentMatch ||= callHasNoMatch;
+        if (isProposal) {
+          const proposal = ProposalOutputSchema.safeParse(output.data);
+          if (!proposal.success || proposal.data.verification !== 'approved') {
+            return handoff('policy_rejected_or_requires_review');
+          }
+          proposalApproved = true;
+        }
+        if (safeName === 'search_docs' && howTo && callHasNoMatch) {
+          return handoff('no_confident_document_match');
+        }
+        functionResponses.push(AgentPartSchema.parse({
+          type: 'function_response',
+          name: call.name,
+          response: output,
+          ...(call.id === undefined ? {} : { id: call.id }),
+        }));
+      }
+      messages.push(safeModelMessage('user', functionResponses));
+      continue;
+    }
+
+    const text = response.parts
+      .filter((part): part is Extract<AgentPart, { type: 'text' }> => part.type === 'text')
+      .map(part => part.text)
+      .join('\n')
+      .trim();
+    let decision = parseDecision(text);
+    if (
+      !decision ||
+      !isSemanticallyValid(decision, evidence, howTo, proposalApproved)
+    ) {
+      if (repairAttempted) {
+        return handoff('invalid_model_decision');
+      }
+      repairAttempted = true;
+      repairOnly = true;
+      messages.push(safeModelMessage('model', response.parts));
+      messages.push(safeModelMessage('user', [{
+        type: 'text',
+        text: 'Your previous response was invalid. Return exactly one valid decision JSON object. Do not call tools.',
+      }]));
+      continue;
+    }
+    decision = AgentDecisionSchema.parse({
+      ...decision,
+      citations: uniqueCitations(decision.citations),
+    });
+    if (decision.confidence < validatedOptions.confidenceThreshold) {
+      return finish(
+        handoffDecision(ticket, 'confidence_below_threshold', decision.reply),
+        'handed_off',
+      );
+    }
+    if (howTo && noConfidentMatch) {
+      return handoff('no_confident_document_match');
+    }
+    if (decision.kind === 'handoff') {
+      return finish(decision, 'handed_off');
+    }
+    return finish(decision, 'completed');
+  }
+  return handoff('step_limit_reached');
+}

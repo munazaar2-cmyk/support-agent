@@ -2,7 +2,7 @@
 
 ## Current status
 
-Steps 1, 2, 2b, 3, 3b, 4, 5, and 6 are complete. Next: Step 7 — agent loop.
+Steps 1, 2, 2b, 3, 3b, 4, 5, 6, and 7 are complete. Next: Step 8 — eval harness.
 
 ## Steps
 
@@ -14,7 +14,7 @@ Steps 1, 2, 2b, 3, 3b, 4, 5, and 6 are complete. Next: Step 7 — agent loop.
 - [x] Step 4: policy engine — deterministic evaluator, hard limits, versioned policies, default SaaS policy, forced RLS, and activation/archive repository
 - [x] Step 5: tool registry, executors, and autonomy levels — typed registry, tenant-scoped support tools, fake providers, and forced-RLS autonomy settings
 - [x] Step 6: docs ingestion and `search_docs` — migration 008, fake/Gemini embedders, local/public ingestion, tenant-scoped semantic search, and injection-safe result formatting
-- [ ] Step 7: agent loop
+- [x] Step 7: agent loop — migration 009, tenant-scoped run/tool-call persistence, Gemini and fake clients, fixed tool allow-list, validated decision/repair, handoff policy, token/step caps, CLI, and injection defenses
 - [ ] Step 8: eval harness
 - [ ] MCP server — planned after Step 8
 
@@ -51,6 +51,12 @@ Steps 1, 2, 2b, 3, 3b, 4, 5, and 6 are complete. Next: Step 7 — agent loop.
 - Step 6 ingestion supports local `.md`, `.txt`, `.html`, and `.htm` files plus public HTTP(S) pages. URL fetching blocks non-public addresses, pins validated DNS results, revalidates redirects, honors robots.txt, and enforces timeouts and page/response-size limits. Unchanged documents do no embedding work; changed documents reuse identical chunk embeddings. Search is tenant-scoped, ranks with cosine similarity, applies a minimum score, and marks results as untrusted data while escaping embedded delimiters.
 - Step 6 CLI commands: `pnpm docs:ingest --tenant <uuid> --path <folder>` uses `FakeEmbedder`; `--live` requires `GEMINI_API_KEY` and `GEMINI_EMBEDDING_MODEL`. `pnpm db:seed-tenant --apply` creates a development tenant and default policy. Neither command was run against Supabase during implementation.
 - Step 6 verification: Docker guard accepted the local test database; workspace typecheck and lint passed; full `pnpm test` passed with 259 tests across 15 files. Integration tests applied migration 008 only to the guarded Docker database. No real Gemini API calls or Supabase connections were made. Nonsense queries return `no_confident_match`; an unchanged document generates zero embeddings, and a one-chunk edit re-embeds only that chunk.
+- Step 7 adds migration 009 for tenant-RLS `runs` and append-only `tool_calls`. A `SECURITY DEFINER` ticket-to-tenant resolver exposes only the tenant UUID needed to start a ticket-ID-only run; ordinary ticket reads and writes remain tenant-scoped.
+- Step 7 agent behavior: Gemini receives only `get_account_status`, `get_policy`, `search_docs`, `list_tickets`, and `propose_action`; `approve_action` is never declared. Tool ticket IDs and idempotency keys are application-bound, proposals are limited to one attempt per run, and ticket-list outputs omit customer-identifying fields. Ticket/document text is escaped and nonce-delimited as untrusted data.
+- Step 7 handoff conditions include low confidence, no confident match for how-to requests, policy rejection/handoff, tool errors, invalid final output after one repair, step/token caps, legal/chargeback/fraud/abuse/threat indicators, prompt-injection indicators, and high-value refund requests. Final decisions use a strict Zod schema and citations must match retrieved documents.
+- Step 7 CLI: `pnpm db:seed-ticket --apply` creates a development tenant, default policy, and sample ticket; `pnpm agent:run --ticket <uuid>` uses a scripted fake. `--live` requires explicit `GEMINI_API_KEY`, `GEMINI_MODEL`, and `GEMINI_EMBEDDING_MODEL`; no model default is set. Account and executor integrations remain local and fail-closed, so live mode does not make real account-side changes.
+- Step 7 model research: installed `@google/genai` 2.32.0 types verify the `generateContent`, tool declaration/call, and token-usage APIs. Google model documentation reviewed lists Gemini 4 Carbon/Neon/Hydrogen/Argon, Gemini 3.8 Flash and Live variants, Gemini 3.6 Flash, Gemini 3.5 Flash-Lite, and Gemini 3.1 Flash-Lite among current names. Recommended low-cost development choice: `gemini-3.5-flash-lite`. The editable per-million-token prices in `packages/agent/src/pricing.ts` are explicitly unverified estimates.
+- Step 7 verification: workspace typecheck and lint passed. The full guarded suite passed with 297 tests across 17 files, including 31 agent fake-client tests and Docker integration coverage for migration 009, run persistence, forced RLS, append-only tool-call records, and tenant resolution. No Gemini API calls or Supabase database connections were made. Migration 009 was applied only to the guarded local Docker test database by the integration tests; it has not been applied to Supabase.
 - SSL: migration runner uses `ssl: true` for remote (Supabase) connections instead of `{ rejectUnauthorized: false }`.
 - Supabase runbook: `docs/RUN_IN_SUPABASE.md` documents the migration runner as preferred, manual steps as fallback, the `ALTER ROLE app_user WITH PASSWORD` command, and check queries. Migrations 001-005 were applied to Supabase; the password and post-apply checks still need a rerun via `pnpm db:migrate --apply`.
 - Old prototype folders deleted.

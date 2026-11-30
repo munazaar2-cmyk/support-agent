@@ -1,6 +1,6 @@
 # SaaS Support Agent — Project Specification
 
-Status: **Steps 1 through 6 complete.** The deterministic policy engine, support tools, autonomy settings, and docs ingestion/search are implemented. Next is Step 7: the agent loop.
+Status: **Steps 1 through 7 complete.** The deterministic policy engine, support tools, autonomy settings, docs ingestion/search, and policy-bound agent loop are implemented. Next is Step 8: the eval harness.
 
 ## Product
 
@@ -38,8 +38,8 @@ Every capability is a typed tool. The built-in agent, the dashboard, and custome
 pnpm TypeScript monorepo.
 
 - `packages/core` — types, action state machine, Zod database schemas, policy engine, tool registry (**implemented foundation**: env validation, pino logger, action contracts, deterministic policy evaluator)
-- `packages/db` — Postgres, migrations, RLS, pgvector (**implemented**: pg pool, test-database guard, tenant transaction helper, policy storage, docs/chunks with 768-dimensional embeddings, ingestion, search, and integration tests)
-- `packages/agent` — Gemini agent loop (**scaffolded placeholder only**)
+- `packages/db` — Postgres, migrations, RLS, pgvector (**implemented**: pg pool, test-database guard, tenant transaction helper, policy storage, docs/chunks with 768-dimensional embeddings, ingestion, search, agent-run persistence, and integration tests)
+- `packages/agent` — Gemini agent loop (**implemented**: model interface, fake/Gemini clients, tenant-bound tools, validated decisions, handoffs, caps, and CLI)
 - `packages/mcp` — MCP server over Streamable HTTP, one Server per session (**scaffolded placeholder only**)
 - `packages/executors` — Stripe and app-API behind an interface (**scaffolded placeholder only**)
 - `apps/api` — Express, pg-boss jobs (**scaffolded**: /health + graceful shutdown only)
@@ -57,6 +57,7 @@ pnpm TypeScript monorepo.
 - `withTenant(tenantId, fn)` validates the UUID and runs its callback in a transaction with the tenant context set locally.
 - Numbered migration files are in `packages/db/migrations/`. Apply them to Supabase manually in the order documented in `docs/RUN_IN_SUPABASE.md`; automated tests must use the guarded Docker test database only.
 - Migration 008 adds tenant-scoped `documents` and `chunks` with forced RLS, 768-dimensional pgvector embeddings, and cosine HNSW indexing.
+- Migration 009 adds tenant-scoped `runs` and append-only `tool_calls`. A restricted ticket-to-tenant resolver supports UUID-only agent CLI input without an unscoped ticket query.
 - The docs CLI ingests local Markdown, text, and HTML files or public HTTP(S) URLs. Public URL ingestion validates resolved addresses and redirects, enforces robots.txt, timeouts, page limits, and response-size limits.
 - `search_docs` returns tenant-filtered, score-thresholded passages. Results are labeled as untrusted document data, with embedded boundary markers escaped.
 - The Gemini embedder requires an explicit `GEMINI_EMBEDDING_MODEL`; tests and default CLI ingestion use a deterministic fake and never call Gemini.
@@ -72,6 +73,10 @@ pnpm TypeScript monorepo.
 | `read_audit_log`     | Read                        | Actions with tool calls and the policy line used                      |
 | `propose_action`     | Write (queued for approval) | Proposes a reset, plan change, refund or cancellation with its reason |
 | `approve_action`     | Write (needs approver key)  | Approves or rejects a queued action                                   |
+
+The agent exposes only `get_account_status`, `get_policy`, `search_docs`, `list_tickets`, and `propose_action`; it never exposes `approve_action` or `read_audit_log`. It fixes tool ticket IDs from the database record, strips identifying details from ticket-list results, and hands off on tool errors, policy rejection, low confidence, caps, legal/chargeback/fraud/abuse/threat language, prompt-injection indicators, or missing how-to evidence. Ticket and document contents are escaped and wrapped as untrusted data.
+
+Step 7 adds `pnpm db:seed-ticket --apply` and `pnpm agent:run --ticket <uuid> [--live]`. The default CLI uses a scripted fake model and fake embeddings. `--live` requires explicit Gemini API, model, and embedding-model configuration, but account lookup and action execution remain fail-closed local adapters until real provider integrations are implemented. The configurable token price estimates are explicitly unverified and must be checked before production use.
 
 ## Policy engine
 
@@ -91,10 +96,10 @@ Policy rules are versioned per tenant and include conditions, an outcome (allow,
 
 ## Open decisions
 
-- Which Gemini Flash model name to use (verify the current one)
 - What counts as a resolved ticket for billing
 - Which helpdesk to integrate first
+- Verify current Gemini pricing before production use
 
 ## Next steps
 
-Steps 5 and 6 add the tool registry/autonomy settings and tenant-scoped docs ingestion/search. Step 7 adds the agent loop; Step 8 adds the eval harness. Policies and policy rules are implemented in migration 006.
+Step 8 adds the eval harness. Policies and policy rules are implemented in migration 006.

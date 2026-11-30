@@ -294,12 +294,28 @@ importers:
 
   packages/agent:
     dependencies:
+      '@google/genai':
+        specifier: ^2.32.0
+        version: 2.32.0(supports-color@7.2.0)
       '@support-agent/core':
         specifier: workspace:*
         version: link:../core
       '@support-agent/db':
         specifier: workspace:*
         version: link:../db
+      '@support-agent/executors':
+        specifier: workspace:*
+        version: link:../executors
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^20.19.43
+        version: 20.19.43
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
 
   packages/core:
     dependencies:

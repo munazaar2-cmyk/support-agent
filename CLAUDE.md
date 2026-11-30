@@ -4,7 +4,7 @@ SaaS Support Agent is a multi-tenant AI support agent for small SaaS companies. 
 
 ## Current state
 
-Steps 1 through 6 are complete. The tenant database foundation, policy engine, support tools, autonomy settings, and tenant-scoped docs ingestion/search are implemented. Apply migrations to Supabase manually by following `docs/RUN_IN_SUPABASE.md`; automated tests use only the guarded Docker database. Next: Step 7 — agent loop.
+Steps 1 through 7 are complete. The tenant database foundation, policy engine, support tools, docs ingestion/search, and policy-bound agent loop are implemented. Apply migrations to Supabase manually by following `docs/RUN_IN_SUPABASE.md`; automated tests use only the guarded Docker database. Next: Step 8 — eval harness.
 
 ## Non-negotiable rules
 
@@ -26,6 +26,8 @@ Steps 1 through 6 are complete. The tenant database foundation, policy engine, s
 - `pnpm test` — run vitest (uses TEST_DATABASE_URL, Docker test database only)
 - `pnpm dev` — run the API with tsx watch (connects to Supabase via DATABASE_URL)
 - `pnpm db:up` / `db:down` / `db:reset` — manage the Docker test database only (automated tests, never Supabase)
+- `pnpm db:seed-ticket --apply` — create a development tenant, default policy, and sample ticket
+- `pnpm agent:run --ticket <uuid> [--live]` — run the fake demo model or configured live Gemini model
 
 ## Key rules (Supabase keys)
 
@@ -36,6 +38,7 @@ Steps 1 through 6 are complete. The tenant database foundation, policy engine, s
 
 - packages/core — env validation (Zod loadEnv), pino logger
 - packages/db — pg pool, migrations, RLS, tenant transactions, and Docker-only integration tests
-- packages/agent, packages/mcp, packages/executors — scaffolds
+- packages/agent — ticket-bound agent loop, Gemini/fake model clients, guarded support-tool calls
+- packages/mcp, packages/executors — scaffolds; live account and action integrations are not configured
 - apps/api — Express createApp factory; GET /health (503 when DB down)
 - apps/dashboard — not created yet
