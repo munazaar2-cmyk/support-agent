@@ -1,4 +1,5 @@
 import { Pool, type PoolClient } from 'pg';
+import { z } from 'zod';
 import { createLogger, loadEnv, TenantIdSchema } from '@support-agent/core';
 
 const logger = createLogger('db');
@@ -104,6 +105,24 @@ export async function checkConnection(): Promise<boolean> {
     if (client) {
       client.release();
     }
+  }
+}
+
+export async function resolveTicketTenant(ticketId: string): Promise<string | null> {
+  const validatedTicketId = z.string().uuid().parse(ticketId);
+  const { instance } = getPool();
+  const client = await instance.connect();
+  try {
+    const result = await client.query<{ tenant_id: string | null }>(
+      'SELECT app.resolve_ticket_tenant($1) AS tenant_id',
+      [validatedTicketId],
+    );
+    const tenantId = result.rows[0]?.tenant_id;
+    return tenantId === null || tenantId === undefined
+      ? null
+      : TenantIdSchema.parse(tenantId);
+  } finally {
+    client.release();
   }
 }
 

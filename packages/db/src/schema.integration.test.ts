@@ -11,7 +11,14 @@ import {
   loadEnv,
   type ActionStatus,
 } from '@support-agent/core';
-import { resetPool, withTenant } from './index.ts';
+import {
+  completeAgentRun,
+  createAgentRun,
+  loadAgentTicket,
+  recordAgentToolCall,
+  resetPool,
+  withTenant,
+} from './index.ts';
 import { assertTestDatabase } from './guard.ts';
 import { resetAndApplyTestMigrations } from './migration-test-helper.ts';
 import { Client, Pool, type PoolClient } from 'pg';
@@ -39,7 +46,9 @@ type TenantTable =
   | 'policy_rules'
   | 'autonomy_settings'
   | 'documents'
-  | 'chunks';
+  | 'chunks'
+  | 'runs'
+  | 'tool_calls';
 
 interface RoleFlags extends QueryResultRow {
   rolsuper: boolean;
@@ -75,6 +84,10 @@ let documentA = '';
 let documentB = '';
 let chunkA = '';
 let chunkB = '';
+let runA = '';
+let runB = '';
+let toolCallA = '';
+let toolCallB = '';
 
 const ACTION_STATUS_PATHS: Record<ActionStatus, readonly ActionStatus[]> = {
   proposed: [],
@@ -284,6 +297,10 @@ beforeAll(async () => {
   documentB = randomUUID();
   chunkA = randomUUID();
   chunkB = randomUUID();
+  runA = randomUUID();
+  runB = randomUUID();
+  toolCallA = randomUUID();
+  toolCallB = randomUUID();
 
   await client.query(
     `INSERT INTO app.tenants (id, name, plan) VALUES
@@ -345,6 +362,19 @@ beforeAll(async () => {
       tenantB,
       documentB,
     ],
+  );
+  await client.query(
+    `INSERT INTO app.runs (id, tenant_id, ticket_id, model)
+     VALUES ($1, $2, $3, 'fake-model'), ($4, $5, $6, 'fake-model')`,
+    [runA, tenantA, ticketA, runB, tenantB, ticketB],
+  );
+  await client.query(
+    `INSERT INTO app.tool_calls
+       (id, tenant_id, run_id, tool, input, output, status, duration_ms)
+     VALUES
+       ($1, $2, $3, 'get_policy', '{}'::jsonb, '{}'::jsonb, 'success', 1),
+       ($4, $5, $6, 'get_policy', '{}'::jsonb, '{}'::jsonb, 'success', 1)`,
+    [toolCallA, tenantA, runA, toolCallB, tenantB, runB],
   );
   const toolPolicy = await createDraftPolicy(tenantA, {
     version: 1,
@@ -544,6 +574,62 @@ describe('development tenant seed', () => {
   });
 });
 
+describe('agent run persistence', () => {
+  it('loads the stored ticket and persists its run and tool calls in the tenant', async () => {
+    const ticket = await loadAgentTicket(ticketA);
+    expect(ticket).toMatchObject({
+      id: ticketA,
+      tenantId: tenantA,
+      subject: 'Ticket A',
+      customerMessages: ['Message A'],
+    });
+    if (!ticket) {
+      throw new Error('Seeded agent ticket was not found.');
+    }
+
+    const run = await createAgentRun(ticket, 'fake-model');
+    await recordAgentToolCall(run, {
+      tool: 'get_policy',
+      input: {},
+      output: { version: 1 },
+      status: 'success',
+      durationMs: 4,
+    });
+    await completeAgentRun(run, {
+      status: 'completed',
+      tokensIn: 12,
+      tokensOut: 8,
+      costCents: 0,
+      latencyMs: 20,
+      decision: { kind: 'answer', reply: 'Test response.' },
+    });
+
+    const stored = await withToolTenant(tenantA, async transaction => {
+      const runResult = await transaction.query<{
+        status: string;
+        tokens_in: number;
+        tokens_out: number;
+        decision: { kind: string };
+      }>(
+        'SELECT status, tokens_in, tokens_out, decision FROM app.runs WHERE id = $1',
+        [run.runId],
+      );
+      const callResult = await transaction.query<{ tool: string; status: string }>(
+        'SELECT tool, status FROM app.tool_calls WHERE run_id = $1',
+        [run.runId],
+      );
+      return { run: runResult.rows[0], calls: callResult.rows };
+    });
+    expect(stored.run).toMatchObject({
+      status: 'completed',
+      tokens_in: 12,
+      tokens_out: 8,
+      decision: { kind: 'answer' },
+    });
+    expect(stored.calls).toEqual([{ tool: 'get_policy', status: 'success' }]);
+  });
+});
+
 afterAll(async () => {
   await resetPool();
   await toolPool?.end();
@@ -565,6 +651,8 @@ describe('tenant row-level security', () => {
       ['audit_log', auditA, auditB],
       ['documents', documentA, documentB],
       ['chunks', chunkA, chunkB],
+      ['runs', runA, runB],
+      ['tool_calls', toolCallA, toolCallB],
     ];
 
     for (const [table, idA, idB] of rows) {
@@ -596,6 +684,8 @@ describe('tenant row-level security', () => {
       'autonomy_settings',
       'documents',
       'chunks',
+      'runs',
+      'tool_calls',
     ];
 
     const visibleRows = await inAppUser(undefined, async () => {
@@ -667,6 +757,25 @@ describe('tenant row-level security', () => {
 
     expect(visibleRows).toBe(1);
   });
+
+  it('resolves a ticket tenant through the restricted resolver without exposing ticket rows', async () => {
+    const resolved = await inAppUser(undefined, async () => {
+      const result = await getClient().query<{ tenant_id: string | null }>(
+        'SELECT app.resolve_ticket_tenant($1) AS tenant_id',
+        [ticketA],
+      );
+      return result.rows[0]?.tenant_id;
+    });
+    const missing = await inAppUser(undefined, async () => {
+      const result = await getClient().query<{ tenant_id: string | null }>(
+        'SELECT app.resolve_ticket_tenant($1) AS tenant_id',
+        [randomUUID()],
+      );
+      return result.rows[0]?.tenant_id;
+    });
+    expect(resolved).toBe(tenantA);
+    expect(missing).toBeNull();
+  });
 });
 
 describe('application database role', () => {
@@ -691,7 +800,38 @@ describe('application database role', () => {
            has_table_privilege(current_user, 'app.audit_log', 'DELETE') AS can_delete`
       );
       expect(privilegeResult.rows[0]).toEqual({ can_update: false, can_delete: false });
+      const toolCallPrivilegeResult = await getClient().query<AuditPrivileges>(
+        `SELECT
+           has_table_privilege(current_user, 'app.tool_calls', 'UPDATE') AS can_update,
+           has_table_privilege(current_user, 'app.tool_calls', 'DELETE') AS can_delete`
+      );
+      expect(toolCallPrivilegeResult.rows[0]).toEqual({ can_update: false, can_delete: false });
     });
+  });
+
+  it('keeps tool-call records append-only', async () => {
+    await expectDatabaseError(
+      inAppUser(tenantA, () =>
+        getClient().query('UPDATE app.tool_calls SET output = $1::jsonb WHERE id = $2', [
+          JSON.stringify({ changed: true }),
+          toolCallA,
+        ]),
+      ),
+      '42501',
+    );
+    await expectDatabaseError(
+      inAppUser(tenantA, () =>
+        getClient().query('DELETE FROM app.tool_calls WHERE id = $1', [toolCallA]),
+      ),
+      '42501',
+    );
+    await expectDatabaseError(
+      getClient().query('UPDATE app.tool_calls SET output = $1::jsonb WHERE id = $2', [
+        JSON.stringify({ changed: true }),
+        toolCallA,
+      ]),
+      '55000',
+    );
   });
 
   it('revokes anon and authenticated access when those roles exist', async () => {

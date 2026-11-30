@@ -1,6 +1,8 @@
 import dotenv from 'dotenv';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Client, escapeLiteral, type ClientConfig } from 'pg';
 import { z } from 'zod';
 
@@ -20,6 +22,8 @@ const REQUIRED_TABLES = [
   'autonomy_settings',
   'documents',
   'chunks',
+  'runs',
+  'tool_calls',
 ] as const;
 
 const MIGRATE_ENV_SCHEMA = z.object({
@@ -449,4 +453,7 @@ async function main(): Promise<void> {
   }
 }
 
-void main();
+const entryPath = process.argv[1];
+if (entryPath && pathToFileURL(resolve(entryPath)).href === import.meta.url) {
+  void main();
+}

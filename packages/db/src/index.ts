@@ -1,4 +1,4 @@
-export { checkConnection, resetPool, withTenant } from './pool.ts';
+export { checkConnection, resetPool, resolveTicketTenant, withTenant } from './pool.ts';
 export { assertTestDatabase } from './guard.ts';
 export {
   createDraftPolicy,
@@ -27,6 +27,16 @@ export {
   type IngestionSummary,
 } from './ingestion.ts';
 export {
+  loadAgentTicket,
+  createAgentRun,
+  recordAgentToolCall,
+  completeAgentRun,
+  type AgentTicket,
+  type StoredAgentRun,
+  type AgentToolCallRecord,
+  type AgentRunCompletion,
+} from './agent-run-store.ts';
+export {
   EMBEDDING_DIMENSIONS,
   EmbeddingSchema,
   FakeEmbedder,
@@ -34,3 +44,5 @@ export {
   type Embedder,
   type Embedding,
 } from './embeddings.ts';
+export { loadDbCliEnv } from './cli-env.ts';
+export { seedDevelopmentTenant } from './seed-tenant.ts';

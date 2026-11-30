@@ -14,7 +14,7 @@ import {
   type ParsedArgs,
 } from './migrate.ts';
 import { pathToFileURL } from 'node:url';
-import { writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Client } from 'pg';
@@ -255,15 +255,24 @@ describe('loadMigrateEnv', () => {
     }
   });
 
-  it('loads env from repo root regardless of current working directory', () => {
+  it('loads an explicitly supplied env file regardless of current working directory', async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), 'support-agent-env-'));
+    const envPath = pathToFileURL(join(tempDir, '.env'));
+    const testDatabaseUrl = 'postgresql://dev:dev@localhost:5432/test';
+    await writeFile(envPath, `DATABASE_URL=${testDatabaseUrl}\n`);
+    delete process.env.DATABASE_URL;
     process.chdir(tmpdir());
-
-    const env = loadMigrateEnv();
-
-    expect(env.DATABASE_URL).toBeDefined();
-    expect(typeof env.DATABASE_URL).toBe('string');
-    expect(env.DATABASE_URL.length).toBeGreaterThan(0);
-    // Never print or assert the actual value
+    try {
+      const env = loadMigrateEnv(envPath);
+      expect(env.DATABASE_URL).toBe(testDatabaseUrl);
+    } finally {
+      if (originalDbUrl !== undefined) {
+        process.env.DATABASE_URL = originalDbUrl;
+      } else {
+        delete process.env.DATABASE_URL;
+      }
+      await rm(tempDir, { recursive: true, force: true });
+    }
   });
 
   it('throws names-only error when DATABASE_URL is missing', async () => {
