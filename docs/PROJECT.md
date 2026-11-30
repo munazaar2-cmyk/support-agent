@@ -76,7 +76,7 @@ pnpm TypeScript monorepo.
 
 The agent exposes only `get_account_status`, `get_policy`, `search_docs`, `list_tickets`, and `propose_action`; it never exposes `approve_action` or `read_audit_log`. It fixes tool ticket IDs from the database record, strips identifying details from ticket-list results, and hands off on tool errors, policy rejection, low confidence, caps, legal/chargeback/fraud/abuse/threat language, prompt-injection indicators, or missing how-to evidence. Ticket and document contents are escaped and wrapped as untrusted data.
 
-Step 7 adds `pnpm db:seed-ticket --apply` and `pnpm agent:run --ticket <uuid> [--live]`. The default CLI uses a scripted fake model and fake embeddings. `--live` requires explicit Gemini API, model, and embedding-model configuration, but account lookup and action execution remain fail-closed local adapters until real provider integrations are implemented. The configurable token price estimates are explicitly unverified and must be checked before production use.
+Step 7 adds `pnpm db:seed-ticket --apply` and `pnpm agent:run --ticket <uuid> [--live]`. The default CLI uses a scripted fake model and fake embeddings. `--live` requires explicit Gemini API, model, and embedding-model configuration. Only the seeded development ticket has fake account facts; other account lookups fail closed, and all live action execution is disabled until real provider integrations are implemented. The configurable token price estimates are explicitly unverified and must be checked before production use.
 
 ## Policy engine
 

@@ -3,23 +3,29 @@ import {
   createSupportToolRegistry,
   FakeEmbedder,
   GeminiEmbedder,
+  loadAgentTicket,
   loadDbCliEnv,
   resetPool,
 } from '@support-agent/db';
 import { ToolExecutionError } from '@support-agent/core';
 import {
-  FakeAccountProvider,
   FakeExecutor,
   type Executor,
   type ExecutorInput,
   type ExecutorResult,
 } from '@support-agent/executors';
 import { GeminiModelClient, FakeModelClient } from './model-client.ts';
+import { createDevelopmentAccountProvider } from './development-fixtures.ts';
 import { runAgent } from './runner.ts';
 
 const ArgumentsSchema = z.object({
   ticketId: z.string().uuid(),
   live: z.boolean(),
+}).strict();
+const LiveConfigSchema = z.object({
+  GEMINI_API_KEY: z.string().min(1),
+  GEMINI_MODEL: z.string().trim().min(1),
+  GEMINI_EMBEDDING_MODEL: z.string().trim().min(1),
 }).strict();
 
 function parseArguments(args: readonly string[]) {
@@ -76,39 +82,27 @@ function unavailableExecutor(): Executor {
 
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
-  const env = loadDbCliEnv();
-  const modelClient = args.live
-    ? new GeminiModelClient(
-      z.string().min(1).parse(env.GEMINI_API_KEY),
-      z.string().trim().min(1).parse(env.GEMINI_MODEL),
-    )
-    : new FakeModelClient('fake-model', [createDemoDecision()]);
-  const embedder = args.live
-    ? new GeminiEmbedder({
-      apiKey: z.string().min(1).parse(env.GEMINI_API_KEY),
-      model: z.string().trim().min(1).parse(env.GEMINI_EMBEDDING_MODEL),
-    })
-    : new FakeEmbedder();
-  const accountProvider = args.live
-    ? new FakeAccountProvider()
-    : new FakeAccountProvider({
-    sample_customer: {
-      planName: 'monthly',
-      amountPaidCents: 5000,
-      daysSincePayment: 3,
-      usageLevel: 'low',
-      priorRefundCount: 0,
-      subscriptionStatus: 'active',
-      retentionOfferState: 'none',
-    },
-  });
-  const toolRegistry = createSupportToolRegistry({
-    accountProvider,
-    embedder,
-    executor: args.live ? unavailableExecutor() : new FakeExecutor(),
-  });
-
   try {
+    const env = loadDbCliEnv();
+    const liveConfig = args.live ? LiveConfigSchema.parse(env) : null;
+    const ticket = await loadAgentTicket(args.ticketId);
+    if (!ticket) {
+      throw new Error('Ticket was not found or is not accessible.');
+    }
+    const modelClient = liveConfig
+      ? new GeminiModelClient(liveConfig.GEMINI_API_KEY, liveConfig.GEMINI_MODEL)
+      : new FakeModelClient('fake-model', [createDemoDecision()]);
+    const embedder = liveConfig
+      ? new GeminiEmbedder({
+        apiKey: liveConfig.GEMINI_API_KEY,
+        model: liveConfig.GEMINI_EMBEDDING_MODEL,
+      })
+      : new FakeEmbedder();
+    const toolRegistry = createSupportToolRegistry({
+      accountProvider: createDevelopmentAccountProvider(ticket),
+      embedder,
+      executor: liveConfig ? unavailableExecutor() : new FakeExecutor(),
+    });
     const result = await runAgent({
       ticketId: args.ticketId,
       modelClient,
@@ -129,8 +123,8 @@ async function main(): Promise<void> {
       },
     });
     console.log(JSON.stringify(result, null, 2));
-    if (args.live) {
-      console.log('Live Gemini only; account lookup and action execution remain fail-closed local adapters.');
+    if (liveConfig) {
+      console.log('Live Gemini; only the seeded development ticket has fake account facts. Live action execution is disabled.');
     }
   } finally {
     await resetPool();

@@ -8,3 +8,7 @@ export {
   type RunAgentOptions,
 } from './runner.ts';
 export { calculateCostCents, MODEL_PRICING } from './pricing.ts';
+export {
+  createDevelopmentAccountProvider,
+  DEV_SAMPLE_CUSTOMER_REF,
+} from './development-fixtures.ts';

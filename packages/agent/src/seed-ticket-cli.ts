@@ -6,6 +6,7 @@ import {
   seedDevelopmentTenant,
   withTenant,
 } from '@support-agent/db';
+import { DEV_SAMPLE_CUSTOMER_REF } from './development-fixtures.ts';
 
 async function main(): Promise<void> {
   if (process.argv.length !== 3 || process.argv[2] !== '--apply') {
@@ -19,9 +20,9 @@ async function main(): Promise<void> {
       await client.query(
         `INSERT INTO app.tickets
            (id, tenant_id, customer_ref, customer_email, subject, tag)
-         VALUES ($1, $2, 'sample_customer', 'sample@example.test',
+         VALUES ($1, $2, $3, 'sample@example.test',
                  'How do I change my plan?', 'feature_request')`,
-        [ticketId, tenantId],
+        [ticketId, tenantId, DEV_SAMPLE_CUSTOMER_REF],
       );
       await client.query(
         `INSERT INTO app.messages (tenant_id, ticket_id, role, body)

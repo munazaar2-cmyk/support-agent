@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { ToolCallResult } from '@support-agent/core';
 import type { AgentTicket, StoredAgentRun } from '@support-agent/db';
+import { AccountNotFoundError } from '@support-agent/executors';
 import {
   FakeModelClient,
   type ModelResponse,
@@ -12,6 +13,10 @@ import {
   type AgentStore,
   type AgentToolInvocation,
 } from './runner.ts';
+import {
+  createDevelopmentAccountProvider,
+  DEV_SAMPLE_CUSTOMER_REF,
+} from './development-fixtures.ts';
 
 const ticketId = randomUUID();
 const tenantId = randomUUID();
@@ -25,6 +30,8 @@ function makeTicket(body = 'Please help with my subscription.'): AgentTicket {
   return {
     id: ticketId,
     tenantId,
+    tenantName: 'Test tenant',
+    customerRef: 'test_customer',
     subject: 'Subscription question',
     tag: 'none',
     customerMessages: [body],
@@ -154,6 +161,21 @@ function searchSuccess(noConfidentMatch = false): ToolCallResult {
 }
 
 describe('runAgent', () => {
+  it('only supplies fake account facts to the explicitly seeded development ticket', async () => {
+    const developmentTicket = {
+      ...makeTicket(),
+      tenantName: 'Development tenant',
+      customerRef: DEV_SAMPLE_CUSTOMER_REF,
+    };
+    const developmentProvider = createDevelopmentAccountProvider(developmentTicket);
+    await expect(developmentProvider.getAccount(DEV_SAMPLE_CUSTOMER_REF))
+      .resolves.toMatchObject({ amountPaidCents: 5000 });
+
+    const regularProvider = createDevelopmentAccountProvider(makeTicket());
+    await expect(regularProvider.getAccount(DEV_SAMPLE_CUSTOMER_REF))
+      .rejects.toBeInstanceOf(AccountNotFoundError);
+  });
+
   it.each(['answer', 'handoff', 'needs_clarification'] as const)(
     'accepts a valid %s decision',
     async kind => {

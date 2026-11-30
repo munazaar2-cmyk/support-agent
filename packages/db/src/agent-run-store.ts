@@ -6,12 +6,16 @@ const TicketRunRowSchema = z.object({
   id: z.string().uuid(),
   tenant_id: TenantIdSchema,
   subject: z.string().min(1),
+  customer_ref: z.string().min(1),
+  tenant_name: z.string().min(1),
   tag: TicketTagSchema,
 });
 
 export interface AgentTicket {
   id: string;
   tenantId: string;
+  tenantName: string;
+  customerRef: string;
   subject: string;
   tag: z.infer<typeof TicketTagSchema>;
   customerMessages: string[];
@@ -49,8 +53,11 @@ export async function loadAgentTicket(ticketId: string): Promise<AgentTicket | n
   }
   return withTenant(tenantId, async client => {
     const ticketResult = await client.query(
-      `SELECT id, tenant_id, left(subject, 1000) AS subject, tag
-       FROM app.tickets WHERE id = $1`,
+      `SELECT ticket.id, ticket.tenant_id, left(ticket.subject, 1000) AS subject,
+              ticket.customer_ref, tenant.name AS tenant_name, ticket.tag
+       FROM app.tickets AS ticket
+       JOIN app.tenants AS tenant ON tenant.id = ticket.tenant_id
+       WHERE ticket.id = $1`,
       [validatedTicketId],
     );
     const rawTicket = ticketResult.rows[0];
@@ -71,6 +78,8 @@ export async function loadAgentTicket(ticketId: string): Promise<AgentTicket | n
     return {
       id: ticket.id,
       tenantId: ticket.tenant_id,
+      tenantName: ticket.tenant_name,
+      customerRef: ticket.customer_ref,
       subject: ticket.subject,
       tag: ticket.tag,
       customerMessages,

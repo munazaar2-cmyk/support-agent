@@ -580,6 +580,8 @@ describe('agent run persistence', () => {
     expect(ticket).toMatchObject({
       id: ticketA,
       tenantId: tenantA,
+      tenantName: 'Tenant A',
+      customerRef: 'customer-a',
       subject: 'Ticket A',
       customerMessages: ['Message A'],
     });
