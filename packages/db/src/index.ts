@@ -35,6 +35,8 @@ export {
   type StoredAgentRun,
   type AgentToolCallRecord,
   type AgentRunCompletion,
+  AgentOutputDiagnosticsSchema,
+  type AgentOutputDiagnostics,
 } from './agent-run-store.ts';
 export {
   EMBEDDING_DIMENSIONS,

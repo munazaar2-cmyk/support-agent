@@ -19,7 +19,7 @@ export const MODEL_PRICING = {
   },
 } as const satisfies Record<string, z.input<typeof ModelPricingSchema>>;
 
-export function calculateCostCents(
+export function calculateCostMicroDollars(
   model: string,
   inputTokens: number,
   outputTokens: number,
@@ -34,5 +34,13 @@ export function calculateCostCents(
     inputTokens * validatedPricing.inputUsdPerMillionTokens +
     outputTokens * validatedPricing.outputUsdPerMillionTokens
   ) / 1_000_000;
-  return Math.round(dollars * 100);
+  return Math.round(dollars * 1_000_000);
+}
+
+export function calculateCostCents(
+  model: string,
+  inputTokens: number,
+  outputTokens: number,
+): number {
+  return Math.round(calculateCostMicroDollars(model, inputTokens, outputTokens) / 10_000);
 }

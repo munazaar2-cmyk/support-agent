@@ -1,1 +1,2 @@
 /packages/db/migrations/009_agent_runs.sql text eol=lf
+/packages/db/migrations/010_agent_run_diagnostics_and_cost.sql text eol=lf

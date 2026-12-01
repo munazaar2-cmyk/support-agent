@@ -4,6 +4,8 @@ import {
   type ToolCallResult,
 } from '@support-agent/core';
 import {
+  type AgentOutputDiagnostics,
+  type AgentRunCompletion,
   completeAgentRun,
   createAgentRun,
   loadAgentTicket,
@@ -20,24 +22,9 @@ import {
   type AgentPart,
   type ModelClient,
 } from './model-client.ts';
-import { calculateCostCents } from './pricing.ts';
-
-const CitationSchema = z.object({
-  title: z.string().min(1).max(500),
-  url: z.string().min(1).max(2000),
-  heading: z.string().max(1000),
-}).strict();
-
-export const AgentDecisionSchema = z.object({
-  kind: z.enum(['answer', 'propose_action', 'handoff', 'needs_clarification']),
-  reply: z.string().min(1).max(10000),
-  confidence: z.number().min(0).max(1),
-  citations: z.array(CitationSchema).max(20),
-  tag: TicketTagSchema,
-  reason: z.string().min(1).max(2000),
-}).strict();
-
-export type AgentDecision = z.infer<typeof AgentDecisionSchema>;
+import { calculateCostCents, calculateCostMicroDollars } from './pricing.ts';
+import { AgentDecisionSchema } from './decision-schema.ts';
+import type { AgentDecision, CitationSchema } from './decision-schema.ts';
 
 const SearchOutputSchema = z.object({
   no_confident_match: z.boolean(),
@@ -98,14 +85,7 @@ export interface AgentStore {
     status: 'success' | 'failure';
     durationMs: number;
   }): Promise<void>;
-  completeRun(run: StoredAgentRun, completion: {
-    status: 'completed' | 'handed_off' | 'failed';
-    tokensIn: number;
-    tokensOut: number;
-    costCents: number;
-    latencyMs: number;
-    decision: AgentDecision;
-  }): Promise<void>;
+  completeRun(run: StoredAgentRun, completion: AgentRunCompletion): Promise<void>;
 }
 
 export interface RunAgentOptions {
@@ -124,8 +104,10 @@ export interface AgentRunResult {
   decision: AgentDecision;
   tokensIn: number;
   tokensOut: number;
+  costMicroDollars: number;
   costCents: number;
   latencyMs: number;
+  outputDiagnostics: AgentOutputDiagnostics;
 }
 
 const defaultStore: AgentStore = {
@@ -183,14 +165,44 @@ function isHowTo(ticket: AgentTicket): boolean {
   );
 }
 
-function parseDecision(text: string): AgentDecision | null {
+function parseDecision(text: string): {
+  decision: AgentDecision | null;
+  issues: AgentOutputDiagnostics['validationAttempts'][number]['issues'];
+} {
+  let raw: unknown;
   try {
-    const raw: unknown = JSON.parse(text);
-    const parsed = AgentDecisionSchema.safeParse(raw);
-    return parsed.success ? parsed.data : null;
+    raw = JSON.parse(text);
   } catch {
-    return null;
+    return {
+      decision: null,
+      issues: [{ path: '$', message: 'Model output is not valid JSON.' }],
+    };
   }
+  const parsed = AgentDecisionSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      decision: null,
+      issues: parsed.error.issues.slice(0, 100).map(issue => ({
+        path: issue.path.length > 0 ? issue.path.join('.') : '$',
+        message: issue.message,
+      })),
+    };
+  }
+  return { decision: parsed.data, issues: [] };
+}
+
+function diagnosticModelOutput(text: string): string {
+  return text
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[REDACTED_SECRET]')
+    .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[REDACTED_SECRET]')
+    .replace(/\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{20,})\b/g, '[REDACTED_SECRET]')
+    .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED_SECRET]')
+    .replace(/\b(postgres(?:ql)?:\/\/)[^/\s:@]+:[^@\s/]+@/gi, '$1[REDACTED]@')
+    .replace(
+      /((?:[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?|AUTHORIZATION)[A-Z0-9_]*|api[_ -]?key|password|secret|access[_ -]?token|authorization)\s*["']?\s*[:=]\s*["']?)[^"'\s,;}]+/gi,
+      '$1[REDACTED_SECRET]',
+    )
+    .slice(0, 4000);
 }
 
 function safeModelMessage(
@@ -276,6 +288,24 @@ function isSemanticallyValid(
   return decision.kind !== 'propose_action' || proposalApproved;
 }
 
+function semanticDecisionIssue(
+  decision: AgentDecision,
+  evidence: readonly z.infer<typeof CitationSchema>[],
+  howTo: boolean,
+  proposalApproved: boolean,
+): AgentOutputDiagnostics['validationAttempts'][number]['issues'][number] {
+  if (decision.citations.some(citation => !isSupportedCitation(citation, evidence))) {
+    return { path: 'citations', message: 'A citation does not match retrieved evidence.' };
+  }
+  if (howTo && decision.kind === 'answer' && decision.citations.length === 0) {
+    return { path: 'citations', message: 'A how-to answer requires at least one citation.' };
+  }
+  if (decision.kind === 'propose_action' && !proposalApproved) {
+    return { path: 'kind', message: 'A proposal decision requires an approved action proposal.' };
+  }
+  return { path: '$', message: 'Decision failed semantic validation.' };
+}
+
 function uniqueCitations(
   citations: readonly z.infer<typeof CitationSchema>[],
 ): Array<z.infer<typeof CitationSchema>> {
@@ -312,6 +342,7 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
     safeModelMessage('user', [{ type: 'text', text: ticketPrompt(ticket, runNonce) }]),
   ];
   const evidence: Array<z.infer<typeof CitationSchema>> = [];
+  const outputDiagnostics: AgentOutputDiagnostics = { validationAttempts: [] };
   let tokensIn = 0;
   let tokensOut = 0;
   let toolCallNumber = 0;
@@ -326,14 +357,20 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
     status: 'completed' | 'handed_off',
   ): Promise<AgentRunResult> => {
     const latencyMs = Math.max(0, Date.now() - startedAt);
+    const costMicroDollars = calculateCostMicroDollars(
+      options.modelClient.model,
+      tokensIn,
+      tokensOut,
+    );
     const costCents = calculateCostCents(options.modelClient.model, tokensIn, tokensOut);
     await store.completeRun(run, {
       status,
       tokensIn,
       tokensOut,
-      costCents,
+      costMicroDollars,
       latencyMs,
       decision,
+      outputDiagnostics,
     });
     return {
       runId: run.runId,
@@ -341,8 +378,10 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
       decision,
       tokensIn,
       tokensOut,
+      costMicroDollars,
       costCents,
       latencyMs,
+      outputDiagnostics,
     };
   };
 
@@ -374,9 +413,14 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
         status: 'failed',
         tokensIn,
         tokensOut,
-        costCents: calculateCostCents(options.modelClient.model, tokensIn, tokensOut),
+        costMicroDollars: calculateCostMicroDollars(
+          options.modelClient.model,
+          tokensIn,
+          tokensOut,
+        ),
         latencyMs: Math.max(0, Date.now() - startedAt),
         decision: failureDecision,
+        outputDiagnostics,
       });
       throw error;
     }
@@ -465,16 +509,24 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
       continue;
     }
 
-    const text = response.parts
+    const rawText = response.parts
       .filter((part): part is Extract<AgentPart, { type: 'text' }> => part.type === 'text')
       .map(part => part.text)
-      .join('\n')
-      .trim();
-    let decision = parseDecision(text);
-    if (
-      !decision ||
-      !isSemanticallyValid(decision, evidence, howTo, proposalApproved)
-    ) {
+      .join('\n');
+    const text = rawText.trim();
+    const parsedDecision = parseDecision(text);
+    let decision = parsedDecision.decision;
+    const issues = [...parsedDecision.issues];
+    if (decision && !isSemanticallyValid(decision, evidence, howTo, proposalApproved)) {
+      issues.push(semanticDecisionIssue(decision, evidence, howTo, proposalApproved));
+      decision = null;
+    }
+    outputDiagnostics.validationAttempts.push({
+      attempt: repairAttempted ? 2 : 1,
+      rawModelOutput: diagnosticModelOutput(rawText),
+      issues: issues.slice(0, 100),
+    });
+    if (!decision) {
       if (repairAttempted) {
         return handoff('invalid_model_decision');
       }

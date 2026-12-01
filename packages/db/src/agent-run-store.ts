@@ -36,13 +36,27 @@ export interface AgentToolCallRecord {
   durationMs: number;
 }
 
+export const AgentOutputDiagnosticsSchema = z.object({
+  validationAttempts: z.array(z.object({
+    attempt: z.number().int().positive(),
+    rawModelOutput: z.string().max(4000),
+    issues: z.array(z.object({
+      path: z.string(),
+      message: z.string(),
+    }).strict()).max(100),
+  }).strict()).max(2),
+}).strict();
+
+export type AgentOutputDiagnostics = z.infer<typeof AgentOutputDiagnosticsSchema>;
+
 export interface AgentRunCompletion {
   status: 'completed' | 'handed_off' | 'failed';
   tokensIn: number;
   tokensOut: number;
-  costCents: number;
+  costMicroDollars: number;
   latencyMs: number;
   decision: unknown;
+  outputDiagnostics: AgentOutputDiagnostics;
 }
 
 export async function loadAgentTicket(ticketId: string): Promise<AgentTicket | null> {
@@ -155,15 +169,18 @@ export async function completeAgentRun(
     status: z.enum(['completed', 'handed_off', 'failed']),
     tokensIn: z.number().int().nonnegative(),
     tokensOut: z.number().int().nonnegative(),
-    costCents: z.number().int().nonnegative(),
+    costMicroDollars: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
     latencyMs: z.number().int().nonnegative(),
     decision: z.unknown(),
+    outputDiagnostics: AgentOutputDiagnosticsSchema,
   }).parse(completion);
+  const costCents = Math.round(validated.costMicroDollars / 10_000);
   await withTenant(run.tenantId, async client => {
     await client.query(
       `UPDATE app.runs
        SET status = $3, tokens_in = $4, tokens_out = $5, cost_cents = $6,
-           latency_ms = $7, decision = $8::jsonb, completed_at = now()
+           cost_micro_dollars = $7, latency_ms = $8, decision = $9::jsonb,
+           output_diagnostics = $10::jsonb, completed_at = now()
        WHERE tenant_id = $1 AND id = $2`,
       [
         run.tenantId,
@@ -171,9 +188,11 @@ export async function completeAgentRun(
         validated.status,
         validated.tokensIn,
         validated.tokensOut,
-        validated.costCents,
+        costCents,
+        validated.costMicroDollars,
         validated.latencyMs,
         JSON.stringify(validated.decision),
+        JSON.stringify(validated.outputDiagnostics),
       ],
     );
     if (validated.status === 'handed_off') {

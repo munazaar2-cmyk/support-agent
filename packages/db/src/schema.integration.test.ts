@@ -601,9 +601,16 @@ describe('agent run persistence', () => {
       status: 'completed',
       tokensIn: 12,
       tokensOut: 8,
-      costCents: 0,
+      costMicroDollars: 610,
       latencyMs: 20,
       decision: { kind: 'answer', reply: 'Test response.' },
+      outputDiagnostics: {
+        validationAttempts: [{
+          attempt: 1,
+          rawModelOutput: '{"kind":"answer"}',
+          issues: [],
+        }],
+      },
     });
 
     const stored = await withToolTenant(tenantA, async transaction => {
@@ -611,9 +618,20 @@ describe('agent run persistence', () => {
         status: string;
         tokens_in: number;
         tokens_out: number;
+        cost_cents: number;
+        cost_micro_dollars: string;
         decision: { kind: string };
+        output_diagnostics: {
+          validationAttempts: Array<{
+            attempt: number;
+            rawModelOutput: string;
+            issues: Array<{ path: string; message: string }>;
+          }>;
+        };
       }>(
-        'SELECT status, tokens_in, tokens_out, decision FROM app.runs WHERE id = $1',
+        `SELECT status, tokens_in, tokens_out, cost_cents, cost_micro_dollars,
+                decision, output_diagnostics
+         FROM app.runs WHERE id = $1`,
         [run.runId],
       );
       const callResult = await transaction.query<{ tool: string; status: string }>(
@@ -626,7 +644,16 @@ describe('agent run persistence', () => {
       status: 'completed',
       tokens_in: 12,
       tokens_out: 8,
+      cost_cents: 0,
+      cost_micro_dollars: '610',
       decision: { kind: 'answer' },
+      output_diagnostics: {
+        validationAttempts: [{
+          attempt: 1,
+          rawModelOutput: '{"kind":"answer"}',
+          issues: [],
+        }],
+      },
     });
     expect(stored.calls).toEqual([{ tool: 'get_policy', status: 'success' }]);
   });

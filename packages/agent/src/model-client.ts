@@ -7,6 +7,8 @@ import {
   type Tool,
 } from '@google/genai';
 import { z } from 'zod';
+import { zodToJsonSchema } from 'zod-to-json-schema';
+import { AgentDecisionSchema } from './decision-schema.ts';
 
 export const AgentPartSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }).strict(),
@@ -55,6 +57,12 @@ export const ModelResponseSchema = z.object({
 }).strict();
 
 export type ModelResponse = z.infer<typeof ModelResponseSchema>;
+
+const generatedDecisionSchema = z.record(z.string(), z.unknown()).parse(
+  zodToJsonSchema(AgentDecisionSchema, { $refStrategy: 'none' }),
+);
+delete generatedDecisionSchema.$schema;
+export const AgentDecisionResponseJsonSchema = generatedDecisionSchema;
 
 export interface ModelClient {
   readonly model: string;
@@ -188,6 +196,8 @@ export class GeminiModelClient implements ModelClient {
       config: {
         systemInstruction: SYSTEM_INSTRUCTIONS,
         tools: validatedRequest.allowTools ? modelTools : undefined,
+        responseMimeType: 'application/json',
+        responseJsonSchema: AgentDecisionResponseJsonSchema,
         toolConfig: {
           functionCallingConfig: {
             mode: validatedRequest.allowTools

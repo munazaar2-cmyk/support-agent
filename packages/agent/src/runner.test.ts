@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Part } from '@google/genai';
 import type { ToolCallResult } from '@support-agent/core';
-import type { AgentTicket, StoredAgentRun } from '@support-agent/db';
+import type {
+  AgentRunCompletion,
+  AgentTicket,
+  StoredAgentRun,
+} from '@support-agent/db';
 import { AccountNotFoundError } from '@support-agent/executors';
 import {
   FakeModelClient,
@@ -10,7 +14,6 @@ import {
   toGoogleContent,
 } from './model-client.ts';
 import {
-  type AgentDecision,
   runAgent,
   type AgentStore,
   type AgentToolInvocation,
@@ -80,10 +83,7 @@ class MemoryStore implements AgentStore {
     status: 'success' | 'failure';
     durationMs: number;
   }> = [];
-  readonly completions: Array<{
-    status: 'completed' | 'handed_off' | 'failed';
-    decision: AgentDecision;
-  }> = [];
+  readonly completions: AgentRunCompletion[] = [];
   readonly run: StoredAgentRun = {
     tenantId,
     ticketId,
@@ -107,10 +107,7 @@ class MemoryStore implements AgentStore {
 
   async completeRun(
     _run: StoredAgentRun,
-    completion: {
-      status: 'completed' | 'handed_off' | 'failed';
-      decision: AgentDecision;
-    },
+    completion: AgentRunCompletion,
   ): Promise<void> {
     this.completions.push(completion);
   }
@@ -289,6 +286,9 @@ describe('runAgent', () => {
       const result = await harness.run;
       expect(result.decision.kind).toBe(kind);
       expect(result.status).toBe(kind === 'handoff' ? 'handed_off' : 'completed');
+      expect(result.outputDiagnostics.validationAttempts[0]?.rawModelOutput)
+        .toBe(JSON.stringify(decision(kind)));
+      expect(result.outputDiagnostics.validationAttempts[0]?.issues).toEqual([]);
     },
   );
 
@@ -580,16 +580,53 @@ describe('runAgent', () => {
     const result = await harness.run;
     expect(result.status).toBe('completed');
     expect(result.decision.kind).toBe('answer');
+    expect(result.outputDiagnostics.validationAttempts).toEqual([
+      {
+        attempt: 1,
+        rawModelOutput: 'not JSON',
+        issues: [{ path: '$', message: 'Model output is not valid JSON.' }],
+      },
+      {
+        attempt: 2,
+        rawModelOutput: JSON.stringify(decision('answer')),
+        issues: [],
+      },
+    ]);
+  });
+
+  it('bounds diagnostic output and redacts inline credential values', async () => {
+    const unsafeOutput = `{"SUPABASE_SERVICE_ROLE_KEY":"synthetic-test-value"} ${'x'.repeat(5000)}`;
+    const harness = makeHarness(
+      makeTicket(),
+      [textResponse(unsafeOutput), textResponse(decision('answer'))],
+    );
+
+    const result = await harness.run;
+    const savedOutput = result.outputDiagnostics.validationAttempts[0]?.rawModelOutput ?? '';
+    expect(savedOutput.length).toBeLessThanOrEqual(4000);
+    expect(savedOutput).not.toContain('synthetic-test-value');
+    expect(savedOutput).toContain('[REDACTED_SECRET]');
   });
 
   it('hands off after one invalid repair attempt', async () => {
+    const invalidOutput = '{"kind":"answer"}';
     const harness = makeHarness(
       makeTicket(),
-      [textResponse('not JSON'), textResponse('still not JSON')],
+      [textResponse(invalidOutput), textResponse(invalidOutput)],
     );
     const result = await harness.run;
     expect(result.status).toBe('handed_off');
     expect(result.decision.reason).toBe('invalid_model_decision');
+    const attempts = harness.store.completions[0]?.outputDiagnostics.validationAttempts;
+    expect(attempts).toHaveLength(2);
+    expect(attempts?.map(attempt => attempt.rawModelOutput)).toEqual([
+      invalidOutput,
+      invalidOutput,
+    ]);
+    expect(attempts?.[1]?.issues.map(issue => issue.path)).toEqual(
+      expect.arrayContaining(['reply', 'confidence', 'citations', 'tag', 'reason']),
+    );
+    expect(attempts?.[1]?.issues.every(issue => issue.message.length > 0)).toBe(true);
   });
 
   it('never sends approve_action in the model tool declarations', async () => {

@@ -118,7 +118,10 @@ async function main(): Promise<void> {
         }, name, input);
       },
     });
-    console.log(JSON.stringify(result, null, 2));
+    console.log(JSON.stringify({
+      ...result,
+      costUsd: (result.costMicroDollars / 1_000_000).toFixed(6),
+    }, null, 2));
     if (liveConfig) {
       console.log('Live Gemini; only the seeded development ticket has fake account facts. Live action execution is disabled.');
     }
