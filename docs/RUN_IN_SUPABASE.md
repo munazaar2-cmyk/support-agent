@@ -6,20 +6,28 @@ The **preferred** way to apply the schema is the migration runner:
 pnpm db:migrate --apply
 ```
 
-This applies the migration files in order, tracks them in `public.schema_migrations`, sets the `app_user` password from `APP_USER_PASSWORD`, and runs verification check queries. It is a dry run by default (no `--apply`) and refuses to run against a local host, because it is for Supabase only.
+With `--apply`, the runner connects to `DATABASE_URL`, applies all pending migration files in order, tracks them in `public.schema_migrations`, sets the `app_user` password from `APP_USER_PASSWORD`, and runs verification check queries. Do not paste migration 001 into the Supabase SQL Editor: its `ALTER ROLE` statement can fail there with `permission denied to alter role`. Use the runner for migration 001. It applies all pending migrations, not only 001.
 
-Manual SQL Editor steps are kept below as a fallback.
+The default dry run does not connect to the database. It lists migration files in the repository, so it cannot identify which ones have already been applied. To check recorded migrations without changing anything, run this query in the Supabase SQL Editor:
+
+```sql
+select * from public.schema_migrations order by 1;
+```
+
+Never edit migration 001. Its checksum is locked to the version already applied.
+
+Manual SQL Editor steps are kept below as a fallback for migrations other than 001. Do not paste 001 into the SQL Editor; use the runner above. The runner applies all pending migrations in order, not only 001.
 
 ## Migration runner (`pnpm db:migrate`)
 
 | Command | Behavior |
 |---------|----------|
-| `pnpm db:migrate` | Dry run: lists migrations that would be applied, changes nothing |
+| `pnpm db:migrate` | Offline dry run: lists repository migration files; does not connect or determine applied status |
 | `pnpm db:migrate --apply` | Applies migrations to `DATABASE_URL` (Supabase) in order |
-| `pnpm db:migrate:test` | Dry run: lists migrations for the Docker test database |
-| `pnpm db:migrate:test --apply` | Applies migrations to `TEST_DATABASE_URL` (Docker, local host only) |
+| `pnpm db:migrate:test` | Offline dry run: lists repository migration files; does not connect or determine applied status |
+| `pnpm db:migrate:test --apply` | Resets and applies migrations to `TEST_DATABASE_URL` (Docker, local host only) |
 
-Before applying, the runner prints the target host and database name (never the user or password). It refuses to run if `DATABASE_URL` equals `TEST_DATABASE_URL` or if the host is local.
+The dry run prints the configured target host and database name (never the user or password), but does not connect. With `--apply`, the runner refuses to run if `DATABASE_URL` equals `TEST_DATABASE_URL` or if the host is local.
 
 After applying, the runner reads `APP_USER_PASSWORD` from the environment (must be at least 16 characters, letters and numbers only), runs `ALTER ROLE app_user WITH PASSWORD` using safe quoting, and runs the three check queries below.
 
@@ -38,13 +46,13 @@ The seed command prints the tenant UUID and creates the default policy. Without 
 
 ## Manual fallback: paste into Supabase SQL Editor
 
-Paste these migration files into the Supabase SQL Editor **in this exact order**, one at a time. Then set the `app_user` password and run the check queries.
+For a manual fallback, paste the applicable migration files into the Supabase SQL Editor **in this exact order**, one at a time. Do not paste migration 001: its `ALTER ROLE` can fail with `permission denied to alter role`. Use `pnpm db:migrate --apply` for migration 001; it applies every pending migration in order. Then set the `app_user` password and run the check queries.
 
 ### Migration order
 
 | Order | File | What it does |
 |-------|------|-------------|
-| 1 | `packages/db/migrations/001_app_schema_and_role.sql` | Creates the `pgvector` extension, the `app` schema, revokes public access, and creates `app_user` only if it does not exist. It does not alter an existing role. |
+| 1 | `packages/db/migrations/001_app_schema_and_role.sql` | Creates the `pgvector` extension and `app` schema, revokes public access, creates `app_user` if missing, then alters its LOGIN, CREATEDB, and CREATEROLE attributes. Do not paste this migration into the SQL Editor; use the migration runner as described above. |
 | 2 | `packages/db/migrations/002_tenant_tables.sql` | Creates the `tenants`, `tickets`, `messages`, `actions`, `action_events`, and `audit_log` tables in the `app` schema with check constraints and indexes. |
 | 3 | `packages/db/migrations/003_rls_and_grants.sql` | Grants table privileges to `app_user`, enables row-level security (RLS) with `FORCE ROW LEVEL SECURITY` on all tables, and adds tenant-isolation policies keyed on `app.tenant_id`. Revokes all access from `anon` and `authenticated`. |
 | 4 | `packages/db/migrations/004_integrity_triggers.sql` | Adds the action state-machine trigger (legal transitions only), `updated_at` auto-update trigger, and append-only `audit_log` trigger. |
@@ -52,6 +60,8 @@ Paste these migration files into the Supabase SQL Editor **in this exact order**
 | 6 | `packages/db/migrations/006_policies.sql` | Adds versioned tenant policies and rules with forced RLS and one-active-policy-per-tenant enforcement. |
 | 7 | `packages/db/migrations/007_autonomy_settings.sql` | Adds per-tenant, per-action autonomy modes with forced RLS; defaults to `approve`. |
 | 8 | `packages/db/migrations/008_documents_and_chunks.sql` | Adds tenant-scoped documents and 768-dimensional pgvector chunks with cosine HNSW search and forced RLS. |
+| 9 | `packages/db/migrations/009_agent_runs.sql` | Adds tenant-scoped agent runs and append-only tool-call records with forced RLS. |
+| 10 | `packages/db/migrations/010_agent_run_diagnostics_and_cost.sql` | Adds bounded model-output diagnostics and micro-dollar run-cost storage. |
 
 ### Set the app_user password
 
@@ -78,7 +88,7 @@ WHERE nspname = 'app'
 ORDER BY relname;
 ```
 
-Expected: `rls_enabled = true` and `rls_forced = true` for all 11 application tables: `tenants`, `tickets`, `messages`, `actions`, `action_events`, `audit_log`, `policies`, `policy_rules`, `autonomy_settings`, `documents`, and `chunks`.
+Expected: `rls_enabled = true` and `rls_forced = true` for all 13 application tables: `tenants`, `tickets`, `messages`, `actions`, `action_events`, `audit_log`, `policies`, `policy_rules`, `autonomy_settings`, `documents`, `chunks`, `runs`, and `tool_calls`.
 
 **Confirm app_user is not a superuser and has no BYPASSRLS:**
 
@@ -94,7 +104,7 @@ WHERE rolname = 'app_user';
 
 Expected: `is_superuser = false`, `bypasses_rls = false`, `can_create_db = false`, `can_create_role = false`.
 
-Migration 001 intentionally does not run `ALTER ROLE` to reset role attributes: Supabase's `postgres` role is not a PostgreSQL superuser and cannot alter the superuser attribute of a role. If an earlier copy of migration 001 failed with `permission denied to alter role`, use the current migration file and rerun it. Then run the role check above before continuing. If `app_user` already exists and either `is_superuser` or `bypasses_rls` is true, stop rather than altering or dropping it.
+Migration 001 contains `ALTER ROLE app_user WITH LOGIN NOCREATEDB NOCREATEROLE`; it does not set the `SUPERUSER` or `BYPASSRLS` attributes. The manual SQL Editor path can fail with `permission denied to alter role` on Supabase. Use the runner as described above, and never edit migration 001 because its checksum is locked to the version already applied. If the role check shows `is_superuser` or `bypasses_rls` is true, stop rather than altering or dropping the role manually.
 
 **Confirm the app schema is not exposed to anon:**
 
@@ -114,5 +124,6 @@ Expected: `can_use_schema = false` and `can_select_tickets = false` for both rol
 - `app_user` has `SELECT, INSERT, UPDATE` on `tenants`, `tickets`, `messages`, `actions` and `SELECT, INSERT` on `action_events`, `audit_log`. The `audit_log` trigger rejects UPDATE, DELETE, and TRUNCATE regardless of grants.
 - Migration 007 grants `app_user` access to tenant-scoped `autonomy_settings`; each action type defaults to `approve` unless the tenant configures another mode.
 - Migration 008 grants `app_user` tenant-scoped access to `documents` and `chunks`; vectors use 768 dimensions and cosine distance.
-- Migrations 001-005 were previously applied on Supabase. Migrations 006-008 have been validated only against the guarded local Docker pgvector database and still need to be applied to Supabase.
+- Migration 009 adds tenant-scoped `runs` and append-only `tool_calls`; migration 010 adds run diagnostics and micro-dollar costs.
+- Migrations 001-005 were previously applied on Supabase. Migrations 006-010 have been validated only against the guarded local Docker pgvector database and still need to be applied to Supabase.
 - Migration 005 (`packages/db/migrations/005_tenants_launch_only.sql`) restricts `tenants.plan` to `'launch'` only and is applied by the runner after 004.

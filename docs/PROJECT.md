@@ -90,9 +90,8 @@ Policy rules are versioned per tenant and include conditions, an outcome (allow,
 
 ## Pricing context
 
-- Launch: $99/mo with 100 resolved tickets
-- Growth: $299/mo with 400 resolved tickets
-- Extras: $0.80 per extra resolved ticket (Launch), $0.60 per extra resolved ticket (Growth)
+- Single Launch plan: $99/month with 100 resolved tickets; $0.80 per additional resolved ticket
+- Free trial: 3 days; no money-back guarantee
 
 ## Open decisions
 

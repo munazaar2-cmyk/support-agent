@@ -2,6 +2,8 @@
 
 SaaS Support Agent is a multi-tenant AI support agent for small SaaS companies. It works a ticket end to end: reads the question, searches the company's docs, reads the customer's real account, decides under the company's written policy, proposes an account action (password reset, plan change, refund, cancellation) and drafts the reply. A person approves actions at first; autonomy is configurable per action type (suggest, approve, automatic).
 
+Pricing is one $99/month plan with 100 resolved tickets, $0.80 per extra ticket, and a 3-day free trial with no money-back guarantee.
+
 ## Current state
 
 Steps 1 through 7 are complete. The tenant database foundation, policy engine, support tools, docs ingestion/search, and policy-bound agent loop are implemented. Apply migrations to Supabase manually by following `docs/RUN_IN_SUPABASE.md`; automated tests use only the guarded Docker database. Next: Step 8 — eval harness.
@@ -16,6 +18,7 @@ Steps 1 through 7 are complete. The tenant database foundation, policy engine, s
 - applied migrations must never be edited; add a new migration instead.
 - Never connect automated tests to Supabase; use the guarded Docker test database only.
 - Never put an `app_user` password or Supabase key in a file. Apply Supabase migrations manually.
+- `APP_USER_PASSWORD` is used only by the migration runner; never put its value in any file.
 - Normal API database traffic must authenticate as `app_user` so forced RLS applies; use privileged credentials only for manual migrations/admin work.
 
 ## Commands
