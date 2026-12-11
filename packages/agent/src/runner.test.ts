@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Part } from '@google/genai';
-import type { ToolCallResult } from '@support-agent/core';
+import { RetriesExhaustedError, type ToolCallResult } from '@support-agent/core';
 import type {
   AgentRunCompletion,
   AgentTicket,
@@ -11,6 +11,7 @@ import { AccountNotFoundError } from '@support-agent/executors';
 import {
   FakeModelClient,
   type ModelResponse,
+  type ModelClient,
   toGoogleContent,
 } from './model-client.ts';
 import {
@@ -160,6 +161,111 @@ function searchSuccess(noConfidentMatch = false): ToolCallResult {
 }
 
 describe('runAgent', () => {
+  it('hands off after exhausted Gemini retries and records only safe attempt metadata', async () => {
+    const ticket = makeTicket();
+    const store = new MemoryStore(ticket);
+    let generationCalls = 0;
+    let toolInvocations = 0;
+    const modelClient: ModelClient = {
+      model: 'fake-model',
+      async generate() {
+        generationCalls += 1;
+        throw new RetriesExhaustedError({
+          attempts: 3,
+          lastStatus: 503,
+          kind: 'server',
+        });
+      },
+    };
+
+    const result = await runAgent({
+      ticketId: ticket.id,
+      modelClient,
+      store,
+      async invokeTool() {
+        toolInvocations += 1;
+        return { status: 'failure', error: { code: 'unexpected', message: 'Unexpected tool call.' } };
+      },
+    });
+
+    expect(result.status).toBe('handed_off');
+    expect(result.decision).toMatchObject({
+      kind: 'handoff',
+      confidence: 0,
+      reason: 'model_unavailable',
+    });
+    expect(result.geminiApiAttempts).toBe(3);
+    expect(result.modelUnavailable).toEqual({ attempts: 3, lastStatus: 503 });
+    expect(generationCalls).toBe(1);
+    expect(toolInvocations).toBe(0);
+    expect(store.toolCalls).toHaveLength(1);
+    expect(store.toolCalls[0]).toMatchObject({
+      tool: 'gemini.generateContent',
+      input: { attempts: 3 },
+      output: { lastStatus: 503, kind: 'server' },
+      status: 'failure',
+    });
+    expect(store.completions[0]?.status).toBe('handed_off');
+  });
+
+  it('turns exhausted embedding retries into a model-unavailable handoff', async () => {
+    const ticket = makeTicket('How do I update my billing details?');
+    const harness = makeHarness(
+      ticket,
+      [callResponse('search_docs', { query: 'billing details' })],
+      async () => ({
+        status: 'failure',
+        error: {
+          code: 'model_unavailable',
+          message: 'Gemini request failed after 3 attempts (server, last status 503).',
+          retryAttempts: 3,
+          lastStatus: 503,
+        },
+      }),
+    );
+
+    const result = await harness.run;
+
+    expect(result.status).toBe('handed_off');
+    expect(result.decision.reason).toBe('model_unavailable');
+    expect(result.geminiApiAttempts).toBe(4);
+    expect(result.modelUnavailable).toEqual({ attempts: 3, lastStatus: 503 });
+    expect(harness.store.toolCalls[0]).toMatchObject({
+      tool: 'search_docs',
+      status: 'failure',
+      output: {
+        error: {
+          code: 'model_unavailable',
+          retryAttempts: 3,
+          lastStatus: 503,
+        },
+      },
+    });
+  });
+
+  it('counts only successful response tokens and cost after generation retries', async () => {
+    const ticket = makeTicket();
+    const store = new MemoryStore(ticket);
+    const successfulResponse: ModelResponse = {
+      ...textResponse(decision('answer'), { inputTokens: 4_900, outputTokens: 300 }),
+      requestAttempts: 3,
+    };
+    const result = await runAgent({
+      ticketId: ticket.id,
+      modelClient: new FakeModelClient('gemini-3.5-flash-lite', [successfulResponse]),
+      store,
+      async invokeTool() {
+        return { status: 'failure', error: { code: 'unexpected', message: 'Unexpected tool call.' } };
+      },
+    });
+
+    expect(result.geminiApiAttempts).toBe(3);
+    expect(result.tokensIn).toBe(4_900);
+    expect(result.tokensOut).toBe(300);
+    expect(result.costMicroDollars).toBe(610);
+    expect(result.costCents).toBe(0);
+  });
+
   it('replays signed model parts verbatim across parallel and multi-step tool calls', async () => {
     const firstModelParts: Part[] = [
       { text: 'I will check the docs.', thoughtSignature: 'text-signature-1' },

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  RetriesExhaustedError,
   TicketTagSchema,
   type ToolCallResult,
 } from '@support-agent/core';
@@ -107,6 +108,8 @@ export interface AgentRunResult {
   costMicroDollars: number;
   costCents: number;
   latencyMs: number;
+  geminiApiAttempts: number;
+  modelUnavailable: { attempts: number; lastStatus: number | null } | null;
   outputDiagnostics: AgentOutputDiagnostics;
 }
 
@@ -345,6 +348,8 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
   const outputDiagnostics: AgentOutputDiagnostics = { validationAttempts: [] };
   let tokensIn = 0;
   let tokensOut = 0;
+  let geminiApiAttempts = 0;
+  let modelUnavailable: AgentRunResult['modelUnavailable'] = null;
   let toolCallNumber = 0;
   let proposalAttempted = false;
   let proposalApproved = false;
@@ -381,6 +386,8 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
       costMicroDollars,
       costCents,
       latencyMs,
+      geminiApiAttempts,
+      modelUnavailable,
       outputDiagnostics,
     };
   };
@@ -408,6 +415,21 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
         allowTools: !repairOnly,
       }));
     } catch (error: unknown) {
+      if (error instanceof RetriesExhaustedError) {
+        geminiApiAttempts += error.attempts;
+        modelUnavailable = { attempts: error.attempts, lastStatus: error.lastStatus };
+        await store.recordToolCall(run, {
+          tool: 'gemini.generateContent',
+          input: { attempts: error.attempts },
+          output: {
+            lastStatus: error.lastStatus,
+            kind: error.kind,
+          },
+          status: 'failure',
+          durationMs: Math.max(0, Date.now() - startedAt),
+        });
+        return handoff('model_unavailable');
+      }
       const failureDecision = handoffDecision(ticket, 'model_request_failed');
       await store.completeRun(run, {
         status: 'failed',
@@ -424,6 +446,7 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
       });
       throw error;
     }
+    geminiApiAttempts += response.requestAttempts ?? 1;
     tokensIn += response.inputTokens;
     tokensOut += response.outputTokens;
     if (tokensIn + tokensOut >= validatedOptions.maxTokens) {
@@ -484,6 +507,14 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
           durationMs,
         });
         if (output.status === 'failure') {
+          if (result.status === 'failure' && result.error.code === 'model_unavailable') {
+            geminiApiAttempts += result.error.retryAttempts ?? 0;
+            modelUnavailable = {
+              attempts: result.error.retryAttempts ?? 0,
+              lastStatus: result.error.lastStatus ?? null,
+            };
+            return handoff('model_unavailable');
+          }
           return handoff('tool_error');
         }
         evidence.push(...callCitations);

@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
+import {
+  GEMINI_REQUEST_TIMEOUT_MS,
+  withRetry,
+  type RetryOptions,
+} from '@support-agent/core';
 import { z } from 'zod';
 
 export const EMBEDDING_DIMENSIONS = 768;
@@ -18,6 +23,13 @@ export interface Embedder {
   embedQuery(query: string): Promise<Embedding>;
 }
 
+type EmbedContentMethod = GoogleGenAI['models']['embedContent'];
+
+export interface GeminiEmbedderOptions {
+  retry?: RetryOptions;
+  embedContent?: EmbedContentMethod;
+}
+
 const EmbedderConfigSchema = z.object({
   apiKey: z.string().min(1),
   model: z.string().min(1),
@@ -26,11 +38,25 @@ const EmbedderConfigSchema = z.object({
 export class GeminiEmbedder implements Embedder {
   private readonly client: GoogleGenAI;
   private readonly model: string;
+  private readonly retryOptions: RetryOptions;
+  private readonly embedContent: EmbedContentMethod;
 
-  constructor(config: { apiKey: string; model: string }) {
+  constructor(
+    config: { apiKey: string; model: string },
+    options: GeminiEmbedderOptions = {},
+  ) {
     const validated = EmbedderConfigSchema.parse(config);
-    this.client = new GoogleGenAI({ apiKey: validated.apiKey });
+    this.client = new GoogleGenAI({
+      apiKey: validated.apiKey,
+      httpOptions: {
+        timeout: GEMINI_REQUEST_TIMEOUT_MS,
+        retryOptions: { attempts: 1 },
+      },
+    });
     this.model = validated.model;
+    this.retryOptions = options.retry ?? {};
+    this.embedContent = options.embedContent
+      ?? (request => this.client.models.embedContent(request));
   }
 
   async embedDocument(input: DocumentEmbeddingInput): Promise<Embedding> {
@@ -50,11 +76,15 @@ export class GeminiEmbedder implements Embedder {
   }
 
   private async embedText(text: string): Promise<Embedding> {
-    const response = await this.client.models.embedContent({
+    const request = {
       model: this.model,
       contents: text,
       config: { outputDimensionality: EMBEDDING_DIMENSIONS },
-    });
+    } satisfies Parameters<EmbedContentMethod>[0];
+    const response = await withRetry(
+      () => this.embedContent(request),
+      this.retryOptions,
+    );
     const values = response.embeddings?.[0]?.values;
     if (!values) {
       throw new Error('Gemini returned no embedding values.');

@@ -122,6 +122,14 @@ async function main(): Promise<void> {
       ...result,
       costUsd: (result.costMicroDollars / 1_000_000).toFixed(6),
     }, null, 2));
+    if (result.modelUnavailable !== null) {
+      const lastStatus = result.modelUnavailable.lastStatus === null
+        ? ''
+        : ` (last status ${result.modelUnavailable.lastStatus})`;
+      console.log(
+        `Model unavailable after ${result.modelUnavailable.attempts} attempts${lastStatus}. Ticket handed off.`,
+      );
+    }
     if (liveConfig) {
       console.log('Live Gemini; only the seeded development ticket has fake account facts. Live action execution is disabled.');
     }

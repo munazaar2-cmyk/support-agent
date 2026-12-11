@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   createToolRegistry,
   defineTool,
+  ToolExecutionError,
   type ToolAuditRecord,
   type ToolCallContext,
   type ToolHandlerContext,
@@ -17,7 +18,7 @@ const tenantId = 'c5b61b60-5f33-40a8-a20a-41922ba88b5d';
 const context: ToolCallContext = {
   tenantId,
   actor: 'agent',
-  allowedTools: ['echo', 'fails', 'bad_output'],
+  allowedTools: ['echo', 'fails', 'bad_output', 'retryable_failure'],
 };
 
 function createRuntime() {
@@ -59,6 +60,22 @@ const failingTool = defineTool({
   risk: 'write',
   async handler() {
     throw new Error('private stack detail');
+  },
+});
+
+const retryableFailureTool = defineTool({
+  name: 'retryable_failure',
+  description: 'Reports a sanitized exhausted retry count.',
+  input: z.object({}).strict(),
+  output: z.object({}).strict(),
+  risk: 'read',
+  async handler() {
+    throw new ToolExecutionError(
+      'model_unavailable',
+      'Gemini request failed after 3 attempts (server, last status 503).',
+      3,
+      503,
+    );
   },
 });
 
@@ -132,6 +149,21 @@ describe('tool registry', () => {
     expect(JSON.stringify(result)).not.toContain('private stack detail');
     expect(audits).toHaveLength(1);
     expect(audits[0]).toMatchObject({ status: 'failure', reason: 'internal_error' });
+  });
+
+  it('preserves bounded retry-attempt metadata on execution failures', async () => {
+    const { runtime } = createRuntime();
+    const registry = createToolRegistry([retryableFailureTool], runtime);
+
+    await expect(registry.call(context, 'retryable_failure', {})).resolves.toEqual({
+      status: 'failure',
+      error: {
+        code: 'model_unavailable',
+        message: 'Gemini request failed after 3 attempts (server, last status 503).',
+        retryAttempts: 3,
+        lastStatus: 503,
+      },
+    });
   });
 
   it('rolls back a failed handler before appending its audit record', async () => {

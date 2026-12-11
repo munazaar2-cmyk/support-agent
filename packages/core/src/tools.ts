@@ -103,9 +103,14 @@ export class ToolExecutionError extends Error {
   constructor(
     readonly code: string,
     message: string,
+    readonly retryAttempts?: number,
+    readonly lastStatus?: number | null,
   ) {
     super(message);
     this.name = 'ToolExecutionError';
+    if (retryAttempts !== undefined) {
+      z.number().int().positive().max(3).parse(retryAttempts);
+    }
   }
 }
 
@@ -119,6 +124,8 @@ export interface ToolCallFailure {
   error: {
     code: string;
     message: string;
+    retryAttempts?: number;
+    lastStatus?: number | null;
   };
 }
 
@@ -145,7 +152,17 @@ function failure(code: string, message: string): ToolCallFailure {
 
 function mapExecutionError(error: unknown): ToolCallFailure {
   if (error instanceof ToolExecutionError) {
-    return failure(error.code, error.message);
+    const mapped = failure(error.code, error.message);
+    return error.retryAttempts === undefined
+      ? mapped
+      : {
+        ...mapped,
+        error: {
+          ...mapped.error,
+          retryAttempts: error.retryAttempts,
+          ...(error.lastStatus === undefined ? {} : { lastStatus: error.lastStatus }),
+        },
+      };
   }
   return failure('internal_error', 'Tool execution failed.');
 }

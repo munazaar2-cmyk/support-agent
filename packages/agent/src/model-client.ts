@@ -8,6 +8,11 @@ import {
 } from '@google/genai';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
+import {
+  GEMINI_REQUEST_TIMEOUT_MS,
+  withRetry,
+  type RetryOptions,
+} from '@support-agent/core';
 import { AgentDecisionSchema } from './decision-schema.ts';
 
 export const AgentPartSchema = z.discriminatedUnion('type', [
@@ -54,9 +59,17 @@ export const ModelResponseSchema = z.object({
   originalParts: OriginalModelPartsSchema.optional(),
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
+  requestAttempts: z.number().int().positive().optional(),
 }).strict();
 
 export type ModelResponse = z.infer<typeof ModelResponseSchema>;
+
+type GenerateContentMethod = GoogleGenAI['models']['generateContent'];
+
+export interface GeminiModelClientOptions {
+  retry?: RetryOptions;
+  generateContent?: GenerateContentMethod;
+}
 
 const generatedDecisionSchema = z.record(z.string(), z.unknown()).parse(
   zodToJsonSchema(AgentDecisionSchema, { $refStrategy: 'none' }),
@@ -179,18 +192,33 @@ export function toGoogleContent(message: AgentMessage): Content {
 
 export class GeminiModelClient implements ModelClient {
   private readonly client: GoogleGenAI;
+  private readonly retryOptions: RetryOptions;
+  private readonly generateContent: GenerateContentMethod;
 
   readonly model: string;
 
-  constructor(apiKey: string, model: string) {
-    this.client = new GoogleGenAI({ apiKey: z.string().min(1).parse(apiKey) });
+  constructor(
+    apiKey: string,
+    model: string,
+    options: GeminiModelClientOptions = {},
+  ) {
+    this.client = new GoogleGenAI({
+      apiKey: z.string().min(1).parse(apiKey),
+      httpOptions: {
+        timeout: GEMINI_REQUEST_TIMEOUT_MS,
+        retryOptions: { attempts: 1 },
+      },
+    });
     this.model = z.string().trim().min(1).max(200).parse(model);
+    this.retryOptions = options.retry ?? {};
+    this.generateContent = options.generateContent
+      ?? (request => this.client.models.generateContent(request));
   }
 
   async generate(request: ModelRequest): Promise<ModelResponse> {
     const validatedRequest = ModelRequestSchema.parse(request);
     const contents: Content[] = validatedRequest.messages.map(toGoogleContent);
-    const response = await this.client.models.generateContent({
+    const requestBody = {
       model: this.model,
       contents,
       config: {
@@ -208,7 +236,18 @@ export class GeminiModelClient implements ModelClient {
         temperature: 0.1,
         maxOutputTokens: 2048,
       },
-    });
+    } satisfies Parameters<GenerateContentMethod>[0];
+    let retries = 0;
+    const response = await withRetry(
+      () => this.generateContent(requestBody),
+      {
+        ...this.retryOptions,
+        onRetry: info => {
+          retries += 1;
+          this.retryOptions.onRetry?.(info);
+        },
+      },
+    );
     const candidateParts = response.candidates?.[0]?.content?.parts;
     if (!candidateParts) {
       throw new Error('Gemini returned no candidate content.');
@@ -245,6 +284,7 @@ export class GeminiModelClient implements ModelClient {
       originalParts: candidateParts,
       inputTokens: usage.data.promptTokenCount,
       outputTokens: usage.data.candidatesTokenCount,
+      requestAttempts: retries + 1,
     });
   }
 }

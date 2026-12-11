@@ -5,6 +5,7 @@ import {
   ActionTypeSchema,
   PolicyFactsSchema,
   PolicyRuleSchema,
+  RetriesExhaustedError,
   ToolExecutionError,
   createToolRegistry,
   defineTool,
@@ -336,7 +337,19 @@ export function createSupportToolRegistry(
       input: SearchDocsInputSchema,
       output: SearchDocsOutputSchema,
       async handler({ transaction, tenantId }, input) {
-        return searchDocuments(transaction, tenantId, input.query, options.embedder);
+        try {
+          return await searchDocuments(transaction, tenantId, input.query, options.embedder);
+        } catch (error: unknown) {
+          if (error instanceof RetriesExhaustedError) {
+            throw new ToolExecutionError(
+              'model_unavailable',
+              error.message,
+              error.attempts,
+              error.lastStatus,
+            );
+          }
+          throw error;
+        }
       },
     }),
     dbTool({

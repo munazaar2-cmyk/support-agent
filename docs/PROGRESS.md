@@ -2,7 +2,7 @@
 
 ## Current status
 
-Steps 1, 2, 2b, 3, 3b, 4, 5, 6, and 7 are complete. Next: Step 8 — eval harness.
+Steps 1, 2, 2b, 3, 3b, 4, 5, 6, 7, and 7b are complete. Next: Step 8 — eval harness.
 
 ## Steps
 
@@ -15,6 +15,7 @@ Steps 1, 2, 2b, 3, 3b, 4, 5, 6, and 7 are complete. Next: Step 8 — eval harnes
 - [x] Step 5: tool registry, executors, and autonomy levels — typed registry, tenant-scoped support tools, fake providers, and forced-RLS autonomy settings
 - [x] Step 6: docs ingestion and `search_docs` — migration 008, fake/Gemini embedders, local/public ingestion, tenant-scoped semantic search, and injection-safe result formatting
 - [x] Step 7: agent loop — migration 009, tenant-scoped run/tool-call persistence, Gemini and fake clients, fixed tool allow-list, validated decision/repair, handoff policy, token/step caps, CLI, and injection defenses
+- [x] Step 7b: Gemini transient-error resilience — `withRetry`/`classifyGeminiError`/`RetriesExhaustedError` in `packages/core/src/retry.ts`, wired into `GeminiModelClient`, `GeminiEmbedder`, and `search_docs`; exhausted retries hand the ticket off with reason `model_unavailable`
 - [ ] Step 8: eval harness
 - [ ] MCP server — planned after Step 8
 
@@ -66,6 +67,9 @@ Steps 1, 2, 2b, 3, 3b, 4, 5, 6, and 7 are complete. Next: Step 8 — eval harnes
 - SSL: migration runner uses `ssl: true` for remote (Supabase) connections instead of `{ rejectUnauthorized: false }`.
 - Supabase runbook: `docs/RUN_IN_SUPABASE.md` documents the migration runner as preferred, manual steps as fallback, the `ALTER ROLE app_user WITH PASSWORD` command, and check queries. Migrations 001-005 were applied to Supabase; the password and post-apply checks still need a rerun via `pnpm db:migrate --apply`.
 - Old prototype folders deleted.
+- Test infrastructure fix: vitest does not populate `process.env` from `.env`, so DB integration tests only saw `TEST_DATABASE_URL` when a CLI module's `dotenv.config()` side effect happened to run first in the same worker. `vitest.setup.ts` now loads the repo-root `.env` once per worker (existing variables win, values never printed), making `pnpm test` deterministic. `pnpm-workspace.yaml` explicitly denies the nonessential `@google/genai` prepare and `protobufjs` postinstall scripts so `pnpm install` no longer fails with `ERR_PNPM_IGNORED_BUILDS`.
+- Step 7b decisions: the retry wrapper lives in `packages/core/src/retry.ts` (the plan's fallback location — `packages/db` cannot import `packages/agent`, and `packages/core` has no `@google/genai` dependency, so `classifyGeminiError` works structurally on `status`/`code`/`name`/headers/message JSON instead of `instanceof ApiError`). Defaults: 3 attempts, 1s base, 8s cap, 30s total budget, full jitter; `Retry-After` (header or message-body `retryDelay`) is honoured when larger than the jittered delay and never exceeds the remaining budget. The installed `@google/genai` 2.32.0 `ApiError` carries only `status` and a JSON `message` (no headers), so Retry-After is read from error headers when present and from `error.details[].retryDelay` inside the message JSON. SDK-internal retries are disabled (`httpOptions.retryOptions.attempts: 1`) so `withRetry` is the single retry layer and attempt counts stay meaningful. Each Gemini client gets an 8s per-attempt timeout; `AbortError`/`TimeoutError` from it are retryable. Non-retryable errors propagate unchanged to the existing error path. On exhaustion `runAgent` records a `gemini.generateContent` tool-call diagnostic (attempts, lastStatus, kind), finishes the run as `handed_off` with decision reason `model_unavailable`, creates no action, and the CLI prints `Model unavailable after N attempts (last status S). Ticket handed off.` with exit code 0. `search_docs` embedder exhaustion surfaces as tool failure code `model_unavailable` with `retryAttempts`/`lastStatus`, producing the same handoff. Token/cost accounting only reflects successful responses; retries do not consume agent steps. There is no per-run wall-clock cap in the codebase; the 30s retry budget per call bounds retry latency, which is included in run `latencyMs`.
+- Step 7b verification: `pnpm typecheck`, `pnpm lint`, and `pnpm test` all pass — 349 tests across 21 files on the guarded Docker database, including 25 new retry/classification tests and runner/model-client/embedder retry coverage. No real Gemini API calls or Supabase connections were made; no migration was needed.
 
 ## Git state
 

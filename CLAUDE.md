@@ -6,7 +6,7 @@ Pricing is one $99/month plan with 100 resolved tickets, $0.80 per extra ticket,
 
 ## Current state
 
-Steps 1 through 7 are complete. The tenant database foundation, policy engine, support tools, docs ingestion/search, and policy-bound agent loop are implemented. Apply migrations to Supabase manually by following `docs/RUN_IN_SUPABASE.md`; automated tests use only the guarded Docker database. Next: Step 8 — eval harness.
+Steps 1 through 7b are complete. The tenant database foundation, policy engine, support tools, docs ingestion/search, policy-bound agent loop, and Gemini transient-error retry/resilience are implemented. Apply migrations to Supabase manually by following `docs/RUN_IN_SUPABASE.md`; automated tests use only the guarded Docker database. Next: Step 8 — eval harness.
 
 ## Non-negotiable rules
 

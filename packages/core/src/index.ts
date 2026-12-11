@@ -66,6 +66,16 @@ export {
   DEFAULT_POLICY_RULES,
 } from './policy/default-policy.ts';
 export {
+  classifyGeminiError,
+  GEMINI_REQUEST_TIMEOUT_MS,
+  RetriesExhaustedError,
+  withRetry,
+  type ErrorClassification,
+  type GeminiErrorKind,
+  type RetryInfo,
+  type RetryOptions,
+} from './retry.ts';
+export {
   createToolRegistry,
   defineTool,
   ToolActorSchema,
