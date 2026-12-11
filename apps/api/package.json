@@ -17,6 +17,7 @@
     "@support-agent/mcp": "workspace:*",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "node-html-parser": "9.0.1",
     "pino": "^9.8.0",
     "pino-http": "^10.4.0",
     "zod": "^3.25.76",

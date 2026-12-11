@@ -1,0 +1,16 @@
+{
+  "name": "@support-agent/widget",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Embeddable support chat widget (single-file IIFE bundle)",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "esbuild": "0.28.2"
+  }
+}

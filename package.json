@@ -25,7 +25,9 @@
     "keys:create": "pnpm --filter @support-agent/db keys:create",
     "keys:list": "pnpm --filter @support-agent/db keys:list",
     "keys:revoke": "pnpm --filter @support-agent/db keys:revoke",
+    "channels:init": "pnpm --filter @support-agent/db channels:init",
     "agent:run": "pnpm --filter @support-agent/agent agent:run",
+    "worker": "pnpm --filter @support-agent/worker worker",
     "db:seed-ticket": "pnpm --filter @support-agent/agent db:seed-ticket",
     "eval": "pnpm --filter @support-agent/evals eval",
     "eval:compare": "pnpm --filter @support-agent/evals eval:compare"
@@ -33,6 +35,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "eslint": "^9.21.0",
+    "jsdom": "^26.1.0",
     "prettier": "^3.5.3",
     "typescript": "~5.7.3",
     "typescript-eslint": "^8.33.0",

@@ -7,6 +7,7 @@ export const TenantPlanSchema = z.enum(['launch', 'growth']);
 export const TicketStatusSchema = z.enum([
   'open',
   'waiting_approval',
+  'answered',
   'resolved',
   'handed_off',
 ]);

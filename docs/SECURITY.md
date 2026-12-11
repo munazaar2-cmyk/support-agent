@@ -91,3 +91,65 @@ could be manipulated into calling tools. `approve_action` therefore requires
 an **approver** key (human-issued) in addition to the existing action state
 machine — a read or write key cannot approve even if tricked, and the agent
 actor is always refused by the tool itself.
+
+## Channels (migration 013): widget and inbound email
+
+### Widget
+
+- The public key (`wk_…`) is not a secret; it only resolves which tenant a
+  request belongs to via `app.resolve_widget_key` (SECURITY DEFINER,
+  `EXECUTE` to `app_user` only, returns only what session setup needs).
+- Every widget request must come from an `Origin` listed in the tenant's
+  `allowed_origins` (exact origin match). Preflight `OPTIONS` carries the
+  key as `?key=` because preflights have no body or auth headers.
+- Sessions are short-lived (2 h) HMAC-signed tokens
+  (`WIDGET_SESSION_SECRET`) carrying tenant, session id, verified flag and —
+  only after a successful identity check — the customer ref and email.
+- Verified identity is a host-backend-signed HS256 JWT (`sub` = customer
+  ref, `aud` = widget public key, 60 s clock tolerance) verified against
+  the per-tenant widget secret stored AES-256-GCM encrypted
+  (`APP_ENCRYPTION_KEY`, `widget_secret_enc`). An invalid or absent token
+  silently yields an anonymous session.
+- Rate limits (in-memory, per process): 5 sessions/minute per IP;
+  20 messages/hour per session and 60/hour per IP per tenant. Message text
+  is stripped of control characters and capped at 4 000 chars.
+- Tickets created from the widget store `identity_verified` only when the
+  identity JWT verified; anonymous sessions get `anon:<session>` refs.
+
+### Inbound email
+
+- Postmark posts to `/v1/inbound/email/<token>`; the path token resolves
+  the tenant via `app.resolve_inbound_token` and a shared secret (Basic
+  auth password or `X-Inbound-Secret`, SHA-256 compared with
+  `timingSafeEqual`) must also match.
+- Dedupe is on the RFC `Message-ID` header (what mail clients reference),
+  falling back to Postmark's `MessageID`; a unique index plus a
+  conflict-tolerant insert covers concurrent duplicates.
+- Loop guards: `Auto-Submitted`, bulk/junk precedence, `X-Autoreply`,
+  `List-Id`, `no-reply`/`mailer-daemon`/`postmaster` senders, and mail
+  from the tenant's own `from_address` are acknowledged but ignored.
+- Sender→customer matching sets `email_matched` (never
+  `identity_verified`). The tool layer treats email-matched customers as
+  weaker than verified widget/api identities: `get_account_status` is
+  refused for anonymous tickets, and `propose_action` returns
+  `suggested` instead of `proposed` unless the tenant opts in with
+  `settings.email_identity_allows_actions`.
+
+### Worker and outbound
+
+- `app.jobs` is claimed only through `app.claim_next_job` (SECURITY
+  DEFINER, `EXECUTE` to `app_user` only): SKIP LOCKED, one active
+  `run_ticket` per ticket (partial unique index), max 3 running jobs per
+  tenant (fairness), 5-minute stale-lock reclaim, `run_after` honoured.
+- `app.outbound_messages` stores customer-facing replies; `pending_approval`
+  rows are never sent. Auto-send requires tenant opt-in
+  (`auto_send_answers`), confidence ≥ 0.8 and at least one citation; a
+  pending account action plus completion-claim wording forces the fixed
+  holding reply instead.
+- Email sends go through Postmark with a custom RFC `Message-ID`
+  (`<ticket-<id>-<outbound-id>@<reply_to_domain>>`) plus `In-Reply-To` /
+  `References` so customer replies thread back onto the same ticket.
+  Minimum 2 minutes between outbound emails per ticket.
+- The daily model-spend cap (`settings.daily_cost_cap_micro_dollars`,
+  default $5) skips the run, leaves an internal note and hands the ticket
+  off when reached.

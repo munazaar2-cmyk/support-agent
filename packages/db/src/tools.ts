@@ -43,13 +43,13 @@ const PolicyOutputSchema = z.object({
 });
 const ListTicketsInputSchema = z.object({
   limit: z.number().int().min(1).max(100).default(20),
-  status: z.enum(['open', 'waiting_approval', 'resolved', 'handed_off']).optional(),
+  status: z.enum(['open', 'waiting_approval', 'answered', 'resolved', 'handed_off']).optional(),
 });
 const TicketOutputSchema = z.object({
   id: IdSchema,
   customerEmail: z.string().min(1),
   subject: z.string().min(1),
-  status: z.enum(['open', 'waiting_approval', 'resolved', 'handed_off']),
+  status: z.enum(['open', 'waiting_approval', 'answered', 'resolved', 'handed_off']),
   tag: z.enum(['churn_risk', 'feature_request', 'bug', 'none']),
   createdAt: z.string().datetime(),
 });
@@ -100,8 +100,44 @@ const ApproveActionOutputSchema = z.object({
 const TicketRowSchema = z.object({
   id: IdSchema,
   customer_ref: z.string().min(1),
+  channel: z.enum(['widget', 'email', 'api', 'dashboard']),
+  identity_verified: z.boolean(),
+  email_matched: z.boolean(),
 });
 type TicketRow = z.infer<typeof TicketRowSchema>;
+
+// Channel tickets created by the tenant itself (api keys, dashboard) are
+// trusted. Widget/email tickets need a verified identity for account access;
+// an email-matched customer may read but proposals stay "suggest" unless the
+// tenant enables email_identity_allows_actions.
+type TicketAccess = 'full' | 'email_matched' | 'anonymous';
+
+function ticketAccess(ticket: TicketRow): TicketAccess {
+  if (
+    ticket.identity_verified ||
+    ticket.channel === 'api' ||
+    ticket.channel === 'dashboard'
+  ) {
+    return 'full';
+  }
+  if (ticket.channel === 'email' && ticket.email_matched) {
+    return 'email_matched';
+  }
+  return 'anonymous';
+}
+
+async function emailIdentityAllowsActions(
+  client: PoolClient,
+  tenantId: string,
+): Promise<boolean> {
+  const result = await client.query<{ allowed: boolean | null }>(
+    `SELECT COALESCE((settings->>'email_identity_allows_actions')::boolean, false) AS allowed
+     FROM app.tenant_channels WHERE tenant_id = $1`,
+    [tenantId],
+  );
+  return result.rows[0]?.allowed === true;
+}
+
 const PolicyRowSchema = z.object({ version: z.number().int().positive() });
 const ActionRowSchema = z.object({
   id: IdSchema,
@@ -134,7 +170,8 @@ async function getTicket(
   ticketId: string,
 ): Promise<TicketRow> {
   const result = await client.query<QueryResultRow>(
-    'SELECT id, customer_ref FROM app.tickets WHERE id = $1 AND tenant_id = $2',
+    `SELECT id, customer_ref, channel, identity_verified, email_matched
+     FROM app.tickets WHERE id = $1 AND tenant_id = $2`,
     [ticketId, tenantId],
   );
   const rawTicket = result.rows[0];
@@ -258,6 +295,12 @@ export function createSupportToolRegistry(
       output: GetAccountOutputSchema,
       async handler({ transaction, tenantId }, input) {
         const ticket = await getTicket(transaction, tenantId, input.ticketId);
+        if (ticketAccess(ticket) === 'anonymous') {
+          throw new ToolExecutionError(
+            'identity_unverified',
+            'Account details require a verified customer identity.',
+          );
+        }
         try {
           const account = await options.accountProvider.getAccount(ticket.customer_ref);
           return { ticketId: ticket.id, account };
@@ -362,6 +405,13 @@ export function createSupportToolRegistry(
       output: ProposalOutputSchema,
       async handler(context, input) {
         const ticket = await getTicket(context.transaction, context.tenantId, input.ticketId);
+        const access = ticketAccess(ticket);
+        if (access === 'anonymous') {
+          throw new ToolExecutionError(
+            'identity_unverified',
+            'Account actions require a verified customer identity.',
+          );
+        }
         const account = await options.accountProvider.getAccount(ticket.customer_ref);
         const { rules } = await loadPolicy(context.transaction, context.tenantId);
         const verification = verifyProposal({
@@ -375,6 +425,18 @@ export function createSupportToolRegistry(
             reasons: verification.reasons,
             actionId: null,
             status: null,
+          };
+        }
+
+        if (
+          access === 'email_matched' &&
+          !(await emailIdentityAllowsActions(context.transaction, context.tenantId))
+        ) {
+          return {
+            verification: verification.result,
+            reasons: [],
+            actionId: null,
+            status: 'suggested' as const,
           };
         }
 

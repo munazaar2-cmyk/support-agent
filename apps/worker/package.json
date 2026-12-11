@@ -1,0 +1,26 @@
+{
+  "name": "@support-agent/worker",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Background job worker for SaaS Support Agent",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "worker": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@support-agent/agent": "workspace:*",
+    "@support-agent/core": "workspace:*",
+    "@support-agent/db": "workspace:*",
+    "@support-agent/executors": "workspace:*",
+    "dotenv": "^16.4.7",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "tsx": "^4.23.15",
+    "vitest": "^2.1.9"
+  }
+}

@@ -43,7 +43,7 @@ const ListTicketsOutputSchema = z.object({
     id: z.string().uuid(),
     customerEmail: z.string().min(1),
     subject: z.string().min(1),
-    status: z.enum(['open', 'waiting_approval', 'resolved', 'handed_off']),
+    status: z.enum(['open', 'waiting_approval', 'answered', 'resolved', 'handed_off']),
     tag: TicketTagSchema,
     createdAt: z.string().datetime(),
   })),

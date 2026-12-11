@@ -2,3 +2,4 @@
 /packages/db/migrations/010_agent_run_diagnostics_and_cost.sql text eol=lf
 /packages/db/migrations/011_customers.sql text eol=lf
 /packages/db/migrations/012_api_keys.sql text eol=lf
+/packages/db/migrations/013_channels_jobs_outbox.sql text eol=lf

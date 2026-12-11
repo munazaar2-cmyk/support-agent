@@ -118,7 +118,7 @@ const functionDeclarations: FunctionDeclaration[] = [
         limit: { type: 'INTEGER', minimum: 1, maximum: 100 },
         status: {
           type: 'STRING',
-          enum: ['open', 'waiting_approval', 'resolved', 'handed_off'],
+          enum: ['open', 'waiting_approval', 'answered', 'resolved', 'handed_off'],
         },
       },
       additionalProperties: false,

@@ -26,6 +26,9 @@ const REQUIRED_TABLES = [
   'tool_calls',
   'customers',
   'api_keys',
+  'tenant_channels',
+  'jobs',
+  'outbound_messages',
 ] as const;
 
 const MIGRATE_ENV_SCHEMA = z.object({

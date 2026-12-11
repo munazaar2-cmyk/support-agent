@@ -27,6 +27,9 @@ const envSchema = z.object({
   STRIPE_SECRET_KEY: z.string().min(1).optional(),
   STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
   MCP_APPROVER_KEY: z.string().min(1).optional(),
+  WIDGET_SESSION_SECRET: z.string().min(1).optional(),
+  APP_ENCRYPTION_KEY: z.string().min(1).optional(),
+  POSTMARK_SERVER_TOKEN: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -48,6 +51,9 @@ const SECRET_KEY_NAMES = new Set([
   'test_database_url',
   'password',
   'token',
+  'widget_session_secret',
+  'app_encryption_key',
+  'postmark_server_token',
 ]);
 
 function isSecretKey(key: string): boolean {

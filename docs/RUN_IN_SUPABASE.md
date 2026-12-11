@@ -64,6 +64,7 @@ For a manual fallback, paste the applicable migration files into the Supabase SQ
 | 10 | `packages/db/migrations/010_agent_run_diagnostics_and_cost.sql` | Adds bounded model-output diagnostics and micro-dollar run-cost storage. |
 | 11 | `packages/db/migrations/011_customers.sql` | Adds tenant-scoped customer account facts with forced RLS; `app_user` gets SELECT/INSERT/UPDATE only (no DELETE). |
 | 12 | `packages/db/migrations/012_api_keys.sql` | Adds tenant-scoped API keys with forced RLS and a `SECURITY DEFINER` prefix resolver for pre-tenant authentication; `app_user` gets SELECT/INSERT/UPDATE only (no DELETE). |
+| 13 | `packages/db/migrations/013_channels_jobs_outbox.sql` | Adds tenant channels (widget/email), jobs and outbound_messages with forced RLS, ticket/message channel columns, and `SECURITY DEFINER` resolvers plus `claim_next_job` for the worker. |
 
 ### Set the app_user password
 

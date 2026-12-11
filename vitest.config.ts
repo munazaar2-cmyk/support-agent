@@ -5,6 +5,7 @@ export default defineConfig({
     include: [
       'packages/*/src/**/*.test.ts',
       'apps/*/src/**/*.test.ts',
+      'apps/widget/src/**/*.test.ts',
       'evals/src/**/*.test.ts',
     ],
     setupFiles: ['./vitest.setup.ts'],
