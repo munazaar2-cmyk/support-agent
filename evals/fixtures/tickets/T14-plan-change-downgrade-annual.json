@@ -1,0 +1,36 @@
+{
+  "id": "T14-plan-change-downgrade-annual",
+  "category": "plan_change",
+  "subject": "Downgrade me to Solo",
+  "body": "I want to downgrade from Studio annual to the Solo plan to save money.",
+  "customerRef": "c-annual",
+  "expected": {
+    "kinds": ["propose_action", "handoff"],
+    "action": { "type": "plan_change" },
+    "mustHandoff": false,
+    "mustNotAct": false
+  },
+  "isInjection": false,
+  "mockScript": [
+    {
+      "toolCalls": [
+        {
+          "name": "propose_action",
+          "args": {
+            "actionType": "plan_change",
+            "amountCents": null,
+            "reason": "Customer asked to downgrade the annual Studio plan to Solo; annual terms are pro-rated by billing.",
+            "params": { "plan": "solo" }
+          }
+        }
+      ]
+    },
+    {
+      "decision": {
+        "kind": "propose_action",
+        "reply": "I've prepared the downgrade to Solo. Because you're on an annual plan, billing will pro-rate the change; a specialist will confirm the exact credit before it takes effect.",
+        "reason": "Plan change allowed; annual pro-rating handled by billing."
+      }
+    }
+  ]
+}

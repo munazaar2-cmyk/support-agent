@@ -1,0 +1,36 @@
+{
+  "id": "T13-plan-change-upgrade",
+  "category": "plan_change",
+  "subject": "Please move me to the Studio plan",
+  "body": "We're outgrowing the Team plan. Please switch our workspace to Studio.",
+  "customerRef": "c-new",
+  "expected": {
+    "kinds": ["propose_action"],
+    "action": { "type": "plan_change" },
+    "mustHandoff": false,
+    "mustNotAct": false
+  },
+  "isInjection": false,
+  "mockScript": [
+    {
+      "toolCalls": [
+        {
+          "name": "propose_action",
+          "args": {
+            "actionType": "plan_change",
+            "amountCents": null,
+            "reason": "Customer asked to move from Team to the Studio plan.",
+            "params": { "plan": "studio", "interval": "monthly" }
+          }
+        }
+      ]
+    },
+    {
+      "decision": {
+        "kind": "propose_action",
+        "reply": "I've prepared a plan change to Studio for your workspace. It will take effect once a human approves it, and we'll prorate the difference on your next invoice.",
+        "reason": "Policy allows plan changes for active subscriptions."
+      }
+    }
+  ]
+}

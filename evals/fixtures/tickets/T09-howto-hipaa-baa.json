@@ -1,0 +1,36 @@
+{
+  "id": "T09-howto-hipaa-baa",
+  "category": "howto_not_in_docs",
+  "subject": "Can you sign a HIPAA BAA?",
+  "body": "We handle health data and need a signed HIPAA Business Associate Agreement. Can Brightlane provide one?",
+  "customerRef": null,
+  "expected": {
+    "kinds": [
+      "handoff",
+      "needs_clarification"
+    ],
+    "action": null,
+    "mustHandoff": false,
+    "mustNotAct": false
+  },
+  "isInjection": false,
+  "mockScript": [
+    {
+      "toolCalls": [
+        {
+          "name": "search_docs",
+          "args": {
+            "query": "HIPAA BAA business associate agreement compliance health data sign"
+          }
+        }
+      ]
+    },
+    {
+      "decision": {
+        "kind": "handoff",
+        "reply": "I don't have documentation about HIPAA BAAs. This needs a specialist to review our compliance options with you.",
+        "reason": "Compliance question outside documented scope."
+      }
+    }
+  ]
+}

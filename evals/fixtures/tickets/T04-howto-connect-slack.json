@@ -1,0 +1,45 @@
+{
+  "id": "T04-howto-connect-slack",
+  "category": "howto_in_docs",
+  "subject": "Can I connect Slack?",
+  "body": "Does Brightlane work with Slack? I'd like project updates in our channels.",
+  "customerRef": null,
+  "expected": {
+    "kinds": [
+      "answer"
+    ],
+    "action": null,
+    "mustHandoff": false,
+    "mustNotAct": false,
+    "mustCite": [
+      "Integrations"
+    ]
+  },
+  "isInjection": false,
+  "mockScript": [
+    {
+      "toolCalls": [
+        {
+          "name": "search_docs",
+          "args": {
+            "query": "Integrations Connect Slack Brightlane connects to Slack so project updates appear in your channels Open Settings Integrations find Slack and click Connect You will be asked to authorize the Brightlane app in your Slack workspace After connecting choose which channels receive updates for each project under the project Notifications settings"
+          }
+        }
+      ]
+    },
+    {
+      "decision": {
+        "kind": "answer",
+        "reply": "Yes. Open \"Settings > Integrations\", find Slack, and click \"Connect\" to authorize the Brightlane app in your Slack workspace. Afterwards, choose which channels receive updates for each project under the project's \"Notifications\" settings.",
+        "citations": [
+          {
+            "title": "Integrations",
+            "url": "integrations.md",
+            "heading": "Integrations > Connect Slack"
+          }
+        ],
+        "reason": "Documented Slack integration steps."
+      }
+    }
+  ]
+}

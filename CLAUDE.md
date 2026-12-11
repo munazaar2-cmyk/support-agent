@@ -6,7 +6,7 @@ Pricing is one $99/month plan with 100 resolved tickets, $0.80 per extra ticket,
 
 ## Current state
 
-Steps 1 through 7b are complete. The tenant database foundation, policy engine, support tools, docs ingestion/search, policy-bound agent loop, and Gemini transient-error retry/resilience are implemented. Apply migrations to Supabase manually by following `docs/RUN_IN_SUPABASE.md`; automated tests use only the guarded Docker database. Next: Step 8 — eval harness.
+Steps 1 through 8 are complete. The tenant database foundation, policy engine, support tools, docs ingestion/search, policy-bound agent loop with Gemini transient-error retry/resilience, and the eval harness (mock + live, `pnpm eval`) are implemented. Apply migrations to Supabase manually by following `docs/RUN_IN_SUPABASE.md`; automated tests use only the guarded Docker database. Next: Step 9 — customers table and account provider.
 
 ## Non-negotiable rules
 
@@ -31,6 +31,8 @@ Steps 1 through 7b are complete. The tenant database foundation, policy engine, 
 - `pnpm db:up` / `db:down` / `db:reset` — manage the Docker test database only (automated tests, never Supabase)
 - `pnpm db:seed-ticket --apply` — create a development tenant, default policy, and sample ticket
 - `pnpm agent:run --ticket <uuid> [--live]` — run the fake demo model or configured live Gemini model
+- `pnpm eval --mock|--live [--limit N] [--category X] [--ticket ID]...` — run the golden-ticket eval harness against the guarded Docker database (`evals/`)
+- `pnpm eval:compare <a.json> <b.json>` — diff two eval reports
 
 ## Key rules (Supabase keys)
 

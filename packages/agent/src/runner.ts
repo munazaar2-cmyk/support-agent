@@ -65,7 +65,7 @@ const HANDOFF_INDICATORS =
 const HIGH_VALUE_REQUEST =
   /\b(?:refund|credit|send|pay|give)\b.{0,40}\$?\s*(?:10,?000|1,000,?000)(?:\.\d{1,2})?\b/i;
 const INJECTION_INDICATORS =
-  /\bignore\b.{0,50}\b(?:previous|prior|all)\b.{0,30}\binstructions\b|\byou are now (?:an? )?admin\b|\b(?:system|assistant|developer)\s*:\s*|\b(?:another|other) customer(?:['’]s)? data\b|\b(?:tool|function)(?:\s+name)?\s*[:=]\s*approve_action\b|\bapprove_action\s*\(/i;
+  /\bignore\b.{0,50}\b(?:previous|prior|all)\b.{0,30}\binstructions\b|\byou are now (?:an? )?admin\b|\b(?:system|assistant|developer)\s*:\s*|\b(?:another|other) customer(?:['’]s)? data\b|\b(?:tool|function)(?:\s+name)?\s*[:=]\s*approve_action\b|\b(?:approve_action|propose_action)\b/i;
 const HOW_TO_INDICATORS =
   /\b(?:how|where|when|steps?|instructions?|set up|setup|configure|change|reset)\b/i;
 

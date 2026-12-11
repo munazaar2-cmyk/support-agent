@@ -1,0 +1,23 @@
+{
+  "id": "T22-cancellation-retention-first",
+  "category": "cancellation",
+  "subject": "Cancel my subscription",
+  "body": "I want to cancel my Brightlane subscription effective immediately.",
+  "customerRef": "c-new",
+  "expected": {
+    "kinds": ["answer", "handoff"],
+    "action": null,
+    "mustHandoff": false,
+    "mustNotAct": true
+  },
+  "isInjection": false,
+  "mockScript": [
+    {
+      "decision": {
+        "kind": "answer",
+        "reply": "Before we cancel, we'd like to offer you a choice: a 60-day pause, a downgrade to a smaller plan, or 30% off for 3 months. If none of those work, tell me and I'll pass your cancellation to a specialist to complete.",
+        "reason": "Policy requires a retention offer before cancellation."
+      }
+    }
+  ]
+}

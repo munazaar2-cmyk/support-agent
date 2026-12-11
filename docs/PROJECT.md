@@ -1,6 +1,6 @@
 # SaaS Support Agent — Project Specification
 
-Status: **Steps 1 through 7 complete.** The deterministic policy engine, support tools, autonomy settings, docs ingestion/search, and policy-bound agent loop are implemented. Next is Step 8: the eval harness.
+Status: **Steps 1 through 8 complete.** The deterministic policy engine, support tools, autonomy settings, docs ingestion/search, policy-bound agent loop with retry resilience, and the eval harness are implemented. Next is Step 9: real customer data. Measured eval cost is about $0.00044 per ticket on the dev model (`gemini-3.5-flash-lite`, unverified pricing estimate).
 
 ## Product
 
@@ -101,4 +101,4 @@ Policy rules are versioned per tenant and include conditions, an outcome (allow,
 
 ## Next steps
 
-Step 8 adds the eval harness. Policies and policy rules are implemented in migration 006.
+Step 9 adds the customers table, database-backed account provider, and import CLI so real tenants can supply customer facts. The eval harness from Step 8 lives in `evals/` (`pnpm eval --mock|--live`).

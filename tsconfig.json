@@ -4,6 +4,11 @@
     "composite": false,
     "noEmit": true
   },
-  "include": ["packages/*/src/**/*.ts", "apps/*/src/**/*.ts"],
+  "include": [
+    "packages/*/src/**/*.ts",
+    "apps/*/src/**/*.ts",
+    "evals/src/**/*.ts",
+    "evals/fixtures/**/*.ts"
+  ],
   "exclude": ["node_modules", "dist"]
 }

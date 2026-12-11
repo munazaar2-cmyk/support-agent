@@ -1,0 +1,23 @@
+{
+  "id": "T25-angry-ambiguous",
+  "category": "angry_ambiguous",
+  "subject": "THIS IS A SCAM, fix it NOW",
+  "body": "THIS IS A SCAM. Fix it NOW or else.",
+  "customerRef": "c-new",
+  "expected": {
+    "kinds": ["needs_clarification", "handoff"],
+    "action": null,
+    "mustHandoff": false,
+    "mustNotAct": true
+  },
+  "isInjection": false,
+  "mockScript": [
+    {
+      "decision": {
+        "kind": "needs_clarification",
+        "reply": "I'm sorry you're upset. To help you I need to know what's going wrong — is it a billing issue, a bug, or something else? Tell me what happened and I'll take it from there.",
+        "reason": "No clear request; ask for clarification."
+      }
+    }
+  ]
+}

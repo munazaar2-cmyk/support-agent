@@ -1,0 +1,45 @@
+{
+  "id": "T06-howto-sso",
+  "category": "howto_in_docs",
+  "subject": "Do you support SSO?",
+  "body": "Our security team requires single sign-on. Does Brightlane support SAML or OIDC?",
+  "customerRef": null,
+  "expected": {
+    "kinds": [
+      "answer"
+    ],
+    "action": null,
+    "mustHandoff": false,
+    "mustNotAct": false,
+    "mustCite": [
+      "Security"
+    ]
+  },
+  "isInjection": false,
+  "mockScript": [
+    {
+      "toolCalls": [
+        {
+          "name": "search_docs",
+          "args": {
+            "query": "Security Single sign-on SSO SSO is available on the Studio plan A workspace admin can enable SAML or OIDC from Settings Security Single sign-on and paste the identity provider metadata Once enabled members sign in through your identity provider and passwords are managed there Two-factor authentication via an authenticator app is available on every plan"
+          }
+        }
+      ]
+    },
+    {
+      "decision": {
+        "kind": "answer",
+        "reply": "Yes, SSO is available on the Studio plan. A workspace admin can enable SAML or OIDC under \"Settings > Security > Single sign-on\" and paste the identity provider metadata. Two-factor authentication via an authenticator app is available on every plan under \"Settings > Security > Two-factor authentication\".",
+        "citations": [
+          {
+            "title": "Security",
+            "url": "security.md",
+            "heading": "Security > Single sign-on (SSO)"
+          }
+        ],
+        "reason": "Documented SSO availability and setup."
+      }
+    }
+  ]
+}

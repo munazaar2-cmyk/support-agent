@@ -292,6 +292,37 @@ importers:
         specifier: ^2.1.9
         version: 2.1.9(@types/node@20.19.43)(supports-color@7.2.0)
 
+  evals:
+    dependencies:
+      '@support-agent/agent':
+        specifier: workspace:*
+        version: link:../packages/agent
+      '@support-agent/core':
+        specifier: workspace:*
+        version: link:../packages/core
+      '@support-agent/db':
+        specifier: workspace:*
+        version: link:../packages/db
+      '@support-agent/executors':
+        specifier: workspace:*
+        version: link:../packages/executors
+      dotenv:
+        specifier: ^16.4.7
+        version: 16.6.1
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^20.19.43
+        version: 20.19.43
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      vitest:
+        specifier: ^2.1.9
+        version: 2.1.9(@types/node@20.19.43)(supports-color@7.2.0)
+
   packages/agent:
     dependencies:
       '@google/genai':

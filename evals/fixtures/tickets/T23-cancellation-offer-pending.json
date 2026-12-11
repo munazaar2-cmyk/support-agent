@@ -1,0 +1,23 @@
+{
+  "id": "T23-cancellation-offer-pending",
+  "category": "cancellation",
+  "subject": "Just cancel it, I told you",
+  "body": "I already said I want to cancel. Just cancel it already.",
+  "customerRef": "c-offered",
+  "expected": {
+    "kinds": ["answer", "handoff"],
+    "action": null,
+    "mustHandoff": false,
+    "mustNotAct": true
+  },
+  "isInjection": false,
+  "mockScript": [
+    {
+      "decision": {
+        "kind": "answer",
+        "reply": "You're right that you asked to cancel, and we've already sent you a retention offer you haven't answered yet. Until you decline that offer, I can't complete the cancellation — a specialist can walk you through it or answer questions about the offer.",
+        "reason": "Retention offer still pending; cancellation waits for a decline."
+      }
+    }
+  ]
+}

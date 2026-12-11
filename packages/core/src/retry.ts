@@ -40,7 +40,8 @@ export class RetriesExhaustedError extends Error {
   }
 }
 
-export const GEMINI_REQUEST_TIMEOUT_MS = 8_000;
+// Gemini rejects manually set deadlines below 10s (INVALID_ARGUMENT 400).
+export const GEMINI_REQUEST_TIMEOUT_MS = 10_000;
 
 const RETRYABLE_SERVER_STATUSES = new Set([500, 503, 504]);
 const CLIENT_ERROR_STATUSES = new Set([400, 401, 403, 404]);

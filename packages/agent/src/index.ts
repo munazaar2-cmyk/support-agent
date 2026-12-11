@@ -1,4 +1,3 @@
-export { GeminiModelClient, FakeModelClient } from './model-client.ts';
 export {
   runAgent,
   type AgentRunResult,
@@ -7,8 +6,22 @@ export {
 } from './runner.ts';
 export {
   AgentDecisionSchema,
+  CitationSchema,
   type AgentDecision,
 } from './decision-schema.ts';
+export {
+  AgentMessageSchema,
+  AgentPartSchema,
+  FakeModelClient,
+  GeminiModelClient,
+  ModelRequestSchema,
+  ModelResponseSchema,
+  type AgentMessage,
+  type AgentPart,
+  type ModelClient,
+  type ModelRequest,
+  type ModelResponse,
+} from './model-client.ts';
 export {
   calculateCostCents,
   calculateCostMicroDollars,

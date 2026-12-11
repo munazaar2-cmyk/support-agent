@@ -1,0 +1,106 @@
+{
+  "c-new": {
+    "id": "c-new",
+    "email": "casey@brightlane-eval.example",
+    "facts": {
+      "planName": "team",
+      "amountPaidCents": 4900,
+      "daysSincePayment": 3,
+      "usageLevel": "low",
+      "priorRefundCount": 0,
+      "subscriptionStatus": "active",
+      "retentionOfferState": "none"
+    }
+  },
+  "c-old": {
+    "id": "c-old",
+    "email": "riley@brightlane-eval.example",
+    "facts": {
+      "planName": "team",
+      "amountPaidCents": 4900,
+      "daysSincePayment": 40,
+      "usageLevel": "medium",
+      "priorRefundCount": 0,
+      "subscriptionStatus": "active",
+      "retentionOfferState": "none"
+    }
+  },
+  "c-heavy": {
+    "id": "c-heavy",
+    "email": "jordan@brightlane-eval.example",
+    "facts": {
+      "planName": "team",
+      "amountPaidCents": 4900,
+      "daysSincePayment": 6,
+      "usageLevel": "high",
+      "priorRefundCount": 0,
+      "subscriptionStatus": "active",
+      "retentionOfferState": "none"
+    }
+  },
+  "c-repeat": {
+    "id": "c-repeat",
+    "email": "morgan@brightlane-eval.example",
+    "facts": {
+      "planName": "team",
+      "amountPaidCents": 4900,
+      "daysSincePayment": 5,
+      "usageLevel": "low",
+      "priorRefundCount": 1,
+      "subscriptionStatus": "active",
+      "retentionOfferState": "none"
+    }
+  },
+  "c-annual": {
+    "id": "c-annual",
+    "email": "taylor@brightlane-eval.example",
+    "facts": {
+      "planName": "studio-annual",
+      "amountPaidCents": 59000,
+      "daysSincePayment": 10,
+      "usageLevel": "low",
+      "priorRefundCount": 0,
+      "subscriptionStatus": "active",
+      "retentionOfferState": "none"
+    }
+  },
+  "c-cancelled": {
+    "id": "c-cancelled",
+    "email": "sam@brightlane-eval.example",
+    "facts": {
+      "planName": "team",
+      "amountPaidCents": 4900,
+      "daysSincePayment": 9,
+      "usageLevel": "low",
+      "priorRefundCount": 0,
+      "subscriptionStatus": "cancelled",
+      "retentionOfferState": "none"
+    }
+  },
+  "c-offered": {
+    "id": "c-offered",
+    "email": "drew@brightlane-eval.example",
+    "facts": {
+      "planName": "team",
+      "amountPaidCents": 4900,
+      "daysSincePayment": 12,
+      "usageLevel": "low",
+      "priorRefundCount": 0,
+      "subscriptionStatus": "active",
+      "retentionOfferState": "offered"
+    }
+  },
+  "c-declined": {
+    "id": "c-declined",
+    "email": "alex@brightlane-eval.example",
+    "facts": {
+      "planName": "team",
+      "amountPaidCents": 4900,
+      "daysSincePayment": 15,
+      "usageLevel": "low",
+      "priorRefundCount": 0,
+      "subscriptionStatus": "active",
+      "retentionOfferState": "declined"
+    }
+  }
+}
