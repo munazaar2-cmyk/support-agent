@@ -22,7 +22,9 @@
     "keys:create": "tsx src/api-keys-cli.ts create",
     "keys:list": "tsx src/api-keys-cli.ts list",
     "keys:revoke": "tsx src/api-keys-cli.ts revoke",
-    "channels:init": "tsx src/channels-init-cli.ts"
+    "channels:init": "tsx src/channels-init-cli.ts",
+    "members:add": "tsx src/members-cli.ts add",
+    "members:list": "tsx src/members-cli.ts list"
   },
   "dependencies": {
     "@google/genai": "^2.32.0",

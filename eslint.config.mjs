@@ -6,7 +6,7 @@ export default tseslint.config(
   ...tseslint.config(
     tseslint.configs.recommended,
     {
-      ignores: ['**/dist/**', '**/node_modules/**', '.prettierrc.js', 'pnpm-lock.yaml'],
+      ignores: ['**/dist/**', '**/node_modules/**', '**/.next/**', '.prettierrc.js', 'pnpm-lock.yaml'],
     },
     {
       files: ['**/*.mjs'],
@@ -14,6 +14,7 @@ export default tseslint.config(
         globals: {
           console: 'readonly',
           process: 'readonly',
+          URL: 'readonly',
         },
       },
     },

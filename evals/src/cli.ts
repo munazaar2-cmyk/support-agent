@@ -6,7 +6,7 @@ import { z } from 'zod';
 // The eval harness only ever targets the Docker test database. Forcing
 // NODE_ENV=test makes the db pool select TEST_DATABASE_URL; DATABASE_URL is
 // never used for connections (assertTestDatabase still verifies the split).
-process.env.NODE_ENV = 'test';
+Object.assign(process.env, { NODE_ENV: 'test' });
 loadDotenv({ path: resolve(dirname(fileURLToPath(import.meta.url)), '../../.env') });
 
 import {

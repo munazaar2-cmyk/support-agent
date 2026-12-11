@@ -65,6 +65,7 @@ For a manual fallback, paste the applicable migration files into the Supabase SQ
 | 11 | `packages/db/migrations/011_customers.sql` | Adds tenant-scoped customer account facts with forced RLS; `app_user` gets SELECT/INSERT/UPDATE only (no DELETE). |
 | 12 | `packages/db/migrations/012_api_keys.sql` | Adds tenant-scoped API keys with forced RLS and a `SECURITY DEFINER` prefix resolver for pre-tenant authentication; `app_user` gets SELECT/INSERT/UPDATE only (no DELETE). |
 | 13 | `packages/db/migrations/013_channels_jobs_outbox.sql` | Adds tenant channels (widget/email), jobs and outbound_messages with forced RLS, ticket/message channel columns, and `SECURITY DEFINER` resolvers plus `claim_next_job` for the worker. |
+| 14 | `packages/db/migrations/014_tenant_members.sql` | Adds tenant-scoped `tenant_members` (viewer/admin/owner roles) with forced RLS plus a `SECURITY DEFINER` `list_memberships` function used for workspace resolution at login. |
 
 ### Set the app_user password
 

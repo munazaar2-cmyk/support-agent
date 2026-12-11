@@ -7,6 +7,9 @@
   "exports": {
     ".": {
       "import": "./src/index.ts"
+    },
+    "./policy": {
+      "import": "./src/policy/policy.ts"
     }
   },
   "main": "./src/index.ts",

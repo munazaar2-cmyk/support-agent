@@ -19,7 +19,14 @@
   4. Set up a catch-all/inbound address on `reply_to_domain` that forwards to Postmark inbound (e.g. `support+<token>@reply.your-domain.com`).
 - (Step 11) Run the background worker wherever the API runs: `pnpm worker` (needs `DATABASE_URL`, `POSTMARK_SERVER_TOKEN`, `WIDGET_SESSION_SECRET`, `APP_ENCRYPTION_KEY`, Gemini vars; `WORKER_CONCURRENCY` optional, default 2). Without `POSTMARK_SERVER_TOKEN`, email sends stay queued and retry every 30 minutes — widget replies still work.
 - (Step 11) Local webhook smoke test: expose the API publicly (e.g. `cloudflared tunnel --url http://localhost:<PORT>` or ngrok), point Postmark's inbound webhook at the tunnel URL, send a real email, and watch `pnpm worker` logs + the ticket in the DB.
-- (Later steps) Supabase Auth email provider configuration for dashboard login, Stripe keys (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`) — billing is explicitly post-MVP; see `docs/MVP_MASTER_PLAN.md` section 9.2.
+- (Step 12) Dashboard (apps/dashboard) setup:
+  1. Apply migrations 011–014 to Supabase first (blocked by the 001 checksum issue above — resolve that first).
+  2. In Supabase Auth settings: enable the Email provider, set the Site URL to your dashboard origin, and add redirect URLs for `https://<dashboard>/auth/callback` and `http://localhost:3000/auth/callback` for local dev.
+  3. Create the first login user in Supabase Auth (Authentication → Users → Add user). Copy its `auth.users.id` UUID.
+  4. Grant workspace membership: `pnpm members:add --tenant <uuid> --email <email> --role owner --user-id <uuid>` (roles: viewer < admin < owner; see `pnpm members:list`). Without a membership row the user lands on `/no-workspace`.
+  5. Set dashboard env vars in `apps/dashboard/.env.local` (or the shell env): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DATABASE_URL` (the app_user connection string — server-side only), `DASHBOARD_ORIGIN` (e.g. `http://localhost:3000`). `pnpm --filter @support-agent/dashboard dev` to run on :3000.
+  6. Smoke test each screen once against Supabase (login, approvals, tickets, policy, autonomy, actions, docs, customers, channels, api-keys). Automated coverage exists for authz, headers, CSP, XSS, a11y and client-bundle secrets; a Playwright end-to-end smoke was skipped because no browsers are installed — install Playwright browsers if you want that layer.
+- (Later steps) Stripe keys (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`) — billing is explicitly post-MVP; see `docs/MVP_MASTER_PLAN.md` section 9.2 and the upcoming `docs/HANDOFF_BILLING.md`.
 
 ## Done
 

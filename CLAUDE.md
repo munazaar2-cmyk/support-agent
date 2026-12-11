@@ -6,7 +6,7 @@ Pricing is one $99/month plan with 100 resolved tickets, $0.80 per extra ticket,
 
 ## Current state
 
-Steps 1 through 10 are complete. The tenant database foundation, policy engine, support tools, docs ingestion/search, policy-bound agent loop with Gemini transient-error retry/resilience, the eval harness (mock + live, `pnpm eval`), real customer data (`app.customers`, `DbAccountProvider`, `pnpm customers:import`), and the external surface (API keys, `/v1` tool API, `/v1/customers:upsert`, MCP server at `/mcp`) are implemented. Apply migrations to Supabase manually by following `docs/RUN_IN_SUPABASE.md`; automated tests use only the guarded Docker database. Next: Step 11 — widget, inbound email, worker, replies.
+Steps 1 through 12 are complete. The tenant database foundation, policy engine, support tools, docs ingestion/search, policy-bound agent loop with Gemini transient-error retry/resilience, the eval harness (mock + live, `pnpm eval`), real customer data (`app.customers`, `DbAccountProvider`, `pnpm customers:import`), the external surface (API keys, `/v1` tool API, `/v1/customers:upsert`, MCP server at `/mcp`), channels (widget, inbound email, worker, `pnpm channels:init`), and the dashboard (`apps/dashboard`, Next.js + Supabase Auth) are implemented. Apply migrations to Supabase manually by following `docs/RUN_IN_SUPABASE.md`; automated tests use only the guarded Docker database. Next: Step 13 — final verification, HANDOFF_BILLING.md, FINAL_REPORT.md.
 
 ## Non-negotiable rules
 
@@ -49,4 +49,4 @@ Steps 1 through 10 are complete. The tenant database foundation, policy engine, 
 - packages/mcp — MCP server over Streamable HTTP at `/mcp` (key-authenticated sessions, per-call re-auth)
 - packages/executors — scaffolds; live account and action integrations are not configured
 - apps/api — Express createApp factory; GET /health (503 when DB down), /v1 tool API, /mcp MCP server
-- apps/dashboard — not created yet
+- apps/dashboard — Next.js App Router dashboard (Supabase Auth, per-action authorization, approvals/tickets/policy/autonomy/action log/docs/customers/channels/API keys)

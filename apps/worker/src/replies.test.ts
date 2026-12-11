@@ -37,6 +37,7 @@ function config(overrides: Partial<TenantChannelConfig> = {}): TenantChannelConf
     dailyCostCapMicro: null,
     handoffAcknowledgement: false,
     emailIdentityAllowsActions: false,
+    autoSendMinConfidence: 0.8,
     ...overrides,
   };
 }

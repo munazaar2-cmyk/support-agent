@@ -12,6 +12,7 @@ import {
   createSupportToolRegistry,
   DbAccountProvider,
   finishJob,
+  ingestPublicUrls,
   requeueJob,
   resetPool,
   type Embedder,
@@ -144,7 +145,9 @@ async function main(): Promise<void> {
         }),
       }, job),
       sendMessage: job => executeSendMessageJob({ sender }, job),
-      ingestDocs: job => executeIngestDocsJob(job),
+      ingestDocs: job => executeIngestDocsJob({
+        ingest: input => ingestPublicUrls({ ...input, embedder }),
+      }, job),
     },
   });
 

@@ -153,3 +153,31 @@ actor is always refused by the tool itself.
 - The daily model-spend cap (`settings.daily_cost_cap_micro_dollars`,
   default $5) skips the run, leaves an internal note and hands the ticket
   off when reached.
+
+## Dashboard (`apps/dashboard`, Step 12)
+
+- Authentication is Supabase Auth (email/password). Sessions are cookies via
+  `@supabase/ssr`; middleware refreshes them on every request. All data access
+  goes through server components/actions using the service `DATABASE_URL` under
+  `app_user`, so forced RLS still applies — the dashboard never bypasses RLS.
+- Authorization is a second, explicit layer on top of RLS: `authorize(role,
+  permission)` in `packages/core/src/authz.ts` maps `viewer`/`admin`/`owner`
+  roles (migration 014 `app.tenant_members`) to permissions. Every server action
+  calls `requirePermissionOrThrow` before touching data; viewers can read,
+  admins write, owners additionally manage policy activation, autonomy,
+  channels, approver keys and members.
+- CSRF: server actions verify the request `Origin` against
+  `DASHBOARD_ORIGIN`/request host and same-origin cookies; Next.js server
+  actions also require the action id, so cross-site posts are rejected twice.
+- CSP is nonce-based (`src/lib/csp.ts`): per-request nonce in middleware,
+  `script-src 'self' 'nonce-…'`, `object-src 'none'`, `frame-ancestors
+  'none'`, `base-uri 'self'`. No `unsafe-inline`/`unsafe-eval` for scripts.
+- Secrets stay server-side: `SUPABASE_ANON_KEY` is public-safe, but the
+  dashboard's DB access uses `DATABASE_URL` (app_user) in server code only.
+  A build-time scan (`scripts/check-client-secrets.mjs`, run in tests)
+  asserts no `GEMINI`, `DATABASE_URL`, `service_role`, or live key material
+  reaches client chunks. `@support-agent/core` has a narrow `./policy`
+  subpath export so client components never import the env loader.
+- XSS: all user/customer content renders as text (`MessageBody`, ticket
+  table); no `dangerouslySetInnerHTML`. Approvals show customer facts so a
+  human sees the same context the policy engine used.

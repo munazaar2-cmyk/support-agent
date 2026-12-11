@@ -18,6 +18,7 @@ export function containsCompletionClaim(text: string): boolean {
 
 export interface ReplyChannelConfig {
   autoSendAnswers: boolean;
+  autoSendMinConfidence: number;
   notifyEmail: string | null;
   handoffAcknowledgement: boolean;
   fromAddress: string | null;
@@ -29,6 +30,7 @@ export interface ReplyChannelConfig {
 export function toReplyChannelConfig(config: TenantChannelConfig | null): ReplyChannelConfig {
   return {
     autoSendAnswers: config?.autoSendAnswers ?? false,
+    autoSendMinConfidence: config?.autoSendMinConfidence ?? 0.8,
     notifyEmail: config?.notifyEmail ?? null,
     handoffAcknowledgement: config?.handoffAcknowledgement ?? false,
     fromAddress: config?.fromAddress ?? null,
@@ -184,7 +186,7 @@ export async function handleAgentRunResult(
   // is still pending and the reply claims it already happened, fall back to
   // the holding reply and keep it pending (defence in depth).
   let autoSend = config.autoSendAnswers &&
-    decision.confidence >= 0.8 &&
+    decision.confidence >= config.autoSendMinConfidence &&
     decision.citations.length > 0;
   let body = decision.reply;
   const pendingAction = store.hasPendingAction

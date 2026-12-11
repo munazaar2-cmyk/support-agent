@@ -206,7 +206,34 @@ export async function executeSendMessageJob(
   }
 }
 
-export async function executeIngestDocsJob(_job: ClaimedJob): Promise<JobOutcome> {
-  // Docs ingestion runs through the CLI in the MVP; nothing to do here.
-  return 'done';
+export interface IngestDocsJobDeps {
+  ingest?: (input: {
+    tenantId: string;
+    urls: string[];
+  }) => Promise<unknown>;
+}
+
+export async function executeIngestDocsJob(
+  deps: IngestDocsJobDeps,
+  job: ClaimedJob,
+): Promise<JobOutcome> {
+  const urls = Array.isArray(job.payload.urls)
+    ? job.payload.urls.filter((u): u is string => typeof u === 'string')
+    : [];
+  if (urls.length === 0) {
+    return 'done';
+  }
+  const ingest =
+    deps.ingest ??
+    (async () => {
+      throw new Error('docs_ingest_not_configured');
+    });
+  try {
+    await ingest({ tenantId: job.tenantId, urls: urls.slice(0, 20) });
+    return 'done';
+  } catch {
+    // Individual URL failures are reported inside the summary; a thrown error
+    // means the whole batch failed — mark the job failed for retry.
+    throw new Error('docs_ingest_failed');
+  }
 }

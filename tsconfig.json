@@ -7,9 +7,11 @@
   },
   "include": [
     "packages/*/src/**/*.ts",
-    "apps/*/src/**/*.ts",
+    "apps/api/src/**/*.ts",
+    "apps/worker/src/**/*.ts",
+    "apps/widget/src/**/*.ts",
     "evals/src/**/*.ts",
     "evals/fixtures/**/*.ts"
   ],
-  "exclude": ["node_modules", "dist"]
+  "exclude": ["node_modules", "dist", "apps/dashboard"]
 }

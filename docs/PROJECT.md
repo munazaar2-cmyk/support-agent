@@ -43,7 +43,7 @@ pnpm TypeScript monorepo.
 - `packages/mcp` — MCP server over Streamable HTTP, one Server per session, mounted at `/mcp` (**implemented**: key-authenticated sessions, per-call re-auth, registry-derived tools)
 - `packages/executors` — Stripe and app-API behind an interface (**scaffolded placeholder only**)
 - `apps/api` — Express, pg-boss jobs (**implemented so far**: /health, `/v1` tool API with API-key auth, `/mcp`; no job queue yet)
-- `apps/dashboard` — Next.js, later (**planned, not built**; not created yet)
+- `apps/dashboard` — Next.js App Router + Supabase Auth + Tailwind (**implemented**: approvals, tickets, policy, autonomy, action log, docs, customers, channels, API keys; per-action authorization, nonce CSP, security headers)
 
 ## Database foundation (Step 3)
 
@@ -84,9 +84,10 @@ Policy rules are versioned per tenant and include conditions, an outcome (allow,
 
 ## Phases
 
-- Phase 1 — foundation, agent core, MCP, eval harness (planned, not built)
-- Phase 2 — chat widget, email forward, handoff (planned, not built)
-- Phase 3 — dashboard and Stripe billing (planned, not built)
+- Phase 1 — foundation, agent core, MCP, eval harness (done through Step 10)
+- Phase 2 — chat widget, email forward, handoff (done through Step 11)
+- Phase 3 — dashboard (done); Stripe billing remains post-MVP
+- Phase 4 — billing (planned, not built)
 
 ## Pricing context
 

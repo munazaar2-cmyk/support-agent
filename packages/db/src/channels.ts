@@ -9,6 +9,7 @@ export const CHANNEL_SETTINGS_SCHEMA = z.object({
   email_identity_allows_actions: z.boolean().optional(),
   handoff_acknowledgement: z.boolean().optional(),
   daily_cost_cap_micro_dollars: z.number().int().positive().optional(),
+  auto_send_min_confidence: z.number().min(0).max(1).optional(),
 }).passthrough();
 export type ChannelSettings = z.infer<typeof CHANNEL_SETTINGS_SCHEMA>;
 
@@ -190,6 +191,44 @@ export async function initTenantChannel(options: InitChannelOptions): Promise<In
     );
   });
   return { publicKey, inboundToken, inboundSecret, widgetSecret };
+}
+
+export async function rotateWidgetSecret(tenantId: string): Promise<string> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  const widgetSecret = randomBytes(32).toString('base64url');
+  await withTenant(validTenant, async client => {
+    const result = await client.query(
+      `UPDATE app.tenant_channels
+       SET widget_secret_hash = $2, widget_secret_enc = $3, updated_at = now()
+       WHERE tenant_id = $1`,
+      [
+        validTenant,
+        createHash('sha256').update(widgetSecret).digest(),
+        encryptSecret(Buffer.from(widgetSecret, 'utf8')),
+      ],
+    );
+    if ((result.rowCount ?? 0) === 0) {
+      throw new Error('Tenant channels are not initialized.');
+    }
+  });
+  return widgetSecret;
+}
+
+export async function rotateInboundSecret(tenantId: string): Promise<string> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  const inboundSecret = randomBytes(24).toString('base64url');
+  await withTenant(validTenant, async client => {
+    const result = await client.query(
+      `UPDATE app.tenant_channels
+       SET inbound_email_secret_hash = $2, updated_at = now()
+       WHERE tenant_id = $1`,
+      [validTenant, createHash('sha256').update(inboundSecret).digest()],
+    );
+    if ((result.rowCount ?? 0) === 0) {
+      throw new Error('Tenant channels are not initialized.');
+    }
+  });
+  return inboundSecret;
 }
 
 // --- Widget session tokens (HMAC-signed, no personal data) ---
@@ -899,6 +938,7 @@ export interface TenantChannelConfig {
   dailyCostCapMicro: number | null;
   handoffAcknowledgement: boolean;
   emailIdentityAllowsActions: boolean;
+  autoSendMinConfidence: number;
 }
 
 export async function getTenantChannelConfig(
@@ -934,6 +974,7 @@ export async function getTenantChannelConfig(
       dailyCostCapMicro: settings.daily_cost_cap_micro_dollars ?? null,
       handoffAcknowledgement: settings.handoff_acknowledgement === true,
       emailIdentityAllowsActions: settings.email_identity_allows_actions === true,
+      autoSendMinConfidence: settings.auto_send_min_confidence ?? 0.8,
     };
   });
 }

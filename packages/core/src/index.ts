@@ -77,6 +77,15 @@ export {
 } from './retry.ts';
 export { RateLimiter, type RateLimitDecision, type RateLimiterOptions } from './rate-limit.ts';
 export {
+  authorize,
+  MEMBER_ROLES,
+  PERMISSIONS,
+  permissionsForRole,
+  ROLE_PERMISSIONS,
+  type MemberRole,
+  type Permission,
+} from './authz.ts';
+export {
   createToolRegistry,
   defineTool,
   ToolActorSchema,
