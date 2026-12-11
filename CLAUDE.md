@@ -6,7 +6,7 @@ Pricing is one $99/month plan with 100 resolved tickets, $0.80 per extra ticket,
 
 ## Current state
 
-Steps 1 through 9 are complete. The tenant database foundation, policy engine, support tools, docs ingestion/search, policy-bound agent loop with Gemini transient-error retry/resilience, the eval harness (mock + live, `pnpm eval`), and real customer data (`app.customers`, `DbAccountProvider`, `pnpm customers:import`) are implemented. Apply migrations to Supabase manually by following `docs/RUN_IN_SUPABASE.md`; automated tests use only the guarded Docker database. Next: Step 10 — API keys, HTTP tool API, and MCP server.
+Steps 1 through 10 are complete. The tenant database foundation, policy engine, support tools, docs ingestion/search, policy-bound agent loop with Gemini transient-error retry/resilience, the eval harness (mock + live, `pnpm eval`), real customer data (`app.customers`, `DbAccountProvider`, `pnpm customers:import`), and the external surface (API keys, `/v1` tool API, `/v1/customers:upsert`, MCP server at `/mcp`) are implemented. Apply migrations to Supabase manually by following `docs/RUN_IN_SUPABASE.md`; automated tests use only the guarded Docker database. Next: Step 11 — widget, inbound email, worker, replies.
 
 ## Non-negotiable rules
 
@@ -31,6 +31,7 @@ Steps 1 through 9 are complete. The tenant database foundation, policy engine, s
 - `pnpm db:up` / `db:down` / `db:reset` — manage the Docker test database only (automated tests, never Supabase)
 - `pnpm db:seed-ticket --apply` — create a development tenant, default policy, and sample ticket
 - `pnpm agent:run --ticket <uuid> [--live]` — run the fake demo model or configured live Gemini model
+- `pnpm keys:create|list|revoke` — manage tenant API keys (`--i-am-a-human` required for approver keys)
 - `pnpm eval --mock|--live [--limit N] [--category X] [--ticket ID]...` — run the golden-ticket eval harness against the guarded Docker database (`evals/`)
 - `pnpm eval:compare <a.json> <b.json>` — diff two eval reports
 - `pnpm customers:import --tenant <uuid> --file <path.csv|json> [--apply]` — dry-run by default; see `docs/CUSTOMERS.md`
@@ -45,6 +46,7 @@ Steps 1 through 9 are complete. The tenant database foundation, policy engine, s
 - packages/core — env validation (Zod loadEnv), pino logger
 - packages/db — pg pool, migrations, RLS, tenant transactions, and Docker-only integration tests
 - packages/agent — ticket-bound agent loop, Gemini/fake model clients, guarded support-tool calls
-- packages/mcp, packages/executors — scaffolds; live account and action integrations are not configured
-- apps/api — Express createApp factory; GET /health (503 when DB down)
+- packages/mcp — MCP server over Streamable HTTP at `/mcp` (key-authenticated sessions, per-call re-auth)
+- packages/executors — scaffolds; live account and action integrations are not configured
+- apps/api — Express createApp factory; GET /health (503 when DB down), /v1 tool API, /mcp MCP server
 - apps/dashboard — not created yet

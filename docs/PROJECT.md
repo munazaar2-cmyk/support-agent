@@ -40,9 +40,9 @@ pnpm TypeScript monorepo.
 - `packages/core` — types, action state machine, Zod database schemas, policy engine, tool registry (**implemented foundation**: env validation, pino logger, action contracts, deterministic policy evaluator)
 - `packages/db` — Postgres, migrations, RLS, pgvector (**implemented**: pg pool, test-database guard, tenant transaction helper, policy storage, docs/chunks with 768-dimensional embeddings, ingestion, search, agent-run persistence, and integration tests)
 - `packages/agent` — Gemini agent loop (**implemented**: model interface, fake/Gemini clients, tenant-bound tools, validated decisions, handoffs, caps, and CLI)
-- `packages/mcp` — MCP server over Streamable HTTP, one Server per session (**scaffolded placeholder only**)
+- `packages/mcp` — MCP server over Streamable HTTP, one Server per session, mounted at `/mcp` (**implemented**: key-authenticated sessions, per-call re-auth, registry-derived tools)
 - `packages/executors` — Stripe and app-API behind an interface (**scaffolded placeholder only**)
-- `apps/api` — Express, pg-boss jobs (**scaffolded**: /health + graceful shutdown only)
+- `apps/api` — Express, pg-boss jobs (**implemented so far**: /health, `/v1` tool API with API-key auth, `/mcp`; no job queue yet)
 - `apps/dashboard` — Next.js, later (**planned, not built**; not created yet)
 
 ## Database foundation (Step 3)

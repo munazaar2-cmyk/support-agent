@@ -12,6 +12,7 @@ export const ToolCallContextSchema = z.object({
   tenantId: TenantIdSchema,
   actor: ToolActorSchema,
   allowedTools: z.array(z.string().min(1)),
+  keyPrefix: z.string().min(1).max(64).optional(),
 });
 export type ToolCallContext = z.infer<typeof ToolCallContextSchema>;
 
@@ -29,6 +30,7 @@ export interface ToolAuditRecord {
   inputHash: string;
   status: 'success' | 'failure';
   reason: string | null;
+  keyPrefix?: string;
 }
 
 export interface ToolRegistryRuntime<TTransaction> {
@@ -55,6 +57,8 @@ export interface ToolDefinition<TTransaction> {
   name: string;
   description: string;
   risk: ToolRisk;
+  inputSchema: z.ZodTypeAny;
+  outputSchema: z.ZodTypeAny;
   parseInput(input: unknown): ParseResult;
   parseOutput(output: unknown): ParseResult;
   execute(context: ToolHandlerContext<TTransaction>, input: unknown): Promise<unknown>;
@@ -85,6 +89,8 @@ export function defineTool<
     name: z.string().min(1).parse(options.name),
     description: z.string().min(1).parse(options.description),
     risk: ToolRiskSchema.parse(options.risk),
+    inputSchema: options.input,
+    outputSchema: options.output,
     parseInput(input) {
       const parsed = options.input.safeParse(input);
       return parsed.success ? { success: true, data: parsed.data } : { success: false };
@@ -131,9 +137,17 @@ export interface ToolCallFailure {
 
 export type ToolCallResult = ToolCallSuccess | ToolCallFailure;
 
-export interface ToolRegistry<TTransaction> {
+export interface PublicToolInfo {
+  name: string;
+  description: string;
+  risk: ToolRisk;
+  inputSchema: z.ZodTypeAny;
+  outputSchema: z.ZodTypeAny;
+}
+
+export interface ToolRegistry {
   call(context: ToolCallContext, name: string, input: unknown): Promise<ToolCallResult>;
-  list(): readonly Pick<ToolDefinition<TTransaction>, 'name' | 'description' | 'risk'>[];
+  list(): readonly PublicToolInfo[];
 }
 
 function hashInput(input: unknown): string {
@@ -172,7 +186,7 @@ class InvalidToolOutputError extends Error {}
 export function createToolRegistry<TTransaction>(
   definitions: readonly ToolDefinition<TTransaction>[],
   runtime: ToolRegistryRuntime<TTransaction>,
-): ToolRegistry<TTransaction> {
+): ToolRegistry {
   const tools = new Map<string, ToolDefinition<TTransaction>>();
   for (const definition of definitions) {
     if (tools.has(definition.name)) {
@@ -181,11 +195,15 @@ export function createToolRegistry<TTransaction>(
     tools.set(definition.name, definition);
   }
 
-  const publicTools = definitions.map(({ name, description, risk }) => ({
-    name,
-    description,
-    risk,
-  }));
+  const publicTools: PublicToolInfo[] = definitions.map(
+    ({ name, description, risk, inputSchema, outputSchema }) => ({
+      name,
+      description,
+      risk,
+      inputSchema,
+      outputSchema,
+    }),
+  );
 
   return {
     list: () => publicTools,
@@ -252,6 +270,7 @@ export function createToolRegistry<TTransaction>(
             inputHash,
             status: result.status === 'success' ? 'success' : 'failure',
             reason: auditReason,
+            keyPrefix: context.keyPrefix,
           });
           return result;
         });

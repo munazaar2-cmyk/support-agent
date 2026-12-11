@@ -8,5 +8,8 @@ export default defineConfig({
       'evals/src/**/*.test.ts',
     ],
     setupFiles: ['./vitest.setup.ts'],
+    // Docker-DB integration files drop and recreate the app schema; run files
+    // sequentially so parallel workers cannot deadlock each other.
+    fileParallelism: false,
   },
 });

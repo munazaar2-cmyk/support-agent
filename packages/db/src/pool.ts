@@ -108,6 +108,18 @@ export async function checkConnection(): Promise<boolean> {
   }
 }
 
+export async function withSystemClient<T>(
+  fn: (client: PoolClient) => Promise<T>
+): Promise<T> {
+  const { instance } = getPool();
+  const client = await instance.connect();
+  try {
+    return await fn(client);
+  } finally {
+    client.release();
+  }
+}
+
 export async function resolveTicketTenant(ticketId: string): Promise<string | null> {
   const validatedTicketId = z.string().uuid().parse(ticketId);
   const { instance } = getPool();

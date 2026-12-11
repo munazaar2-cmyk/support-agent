@@ -49,6 +49,23 @@ export {
 export { loadDbCliEnv } from './cli-env.ts';
 export { seedDevelopmentTenant } from './seed-tenant.ts';
 export {
+  ApiKeyKindSchema,
+  ApiKeyScopeSchema,
+  authenticateApiKey,
+  createApiKey,
+  generateApiKey,
+  hashApiKey,
+  listApiKeys,
+  revokeApiKey,
+  validateApiKeyTools,
+  type ApiKeyAuth,
+  type ApiKeyKind,
+  type ApiKeyScope,
+  type ApiKeySummary,
+  type CreateApiKeyOptions,
+  type CreatedApiKey,
+} from './api-keys.ts';
+export {
   BillingIntervalSchema,
   CustomerRecordSchema,
   CustomerRowSchema,
@@ -65,3 +82,12 @@ export {
   type DbAccountProviderOptions,
   type DbAccountSnapshot,
 } from './customers.ts';
+export {
+  applyCustomerImport,
+  MAX_IMPORT_FILE_BYTES,
+  MAX_IMPORT_ROWS,
+  type ImportCounts,
+  type ImportIssue,
+  type ImportPlan,
+  type ParsedImport,
+} from './customers-import.ts';

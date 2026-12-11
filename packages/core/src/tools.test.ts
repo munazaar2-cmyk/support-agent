@@ -209,7 +209,13 @@ describe('tool registry', () => {
       error: { code: 'tool_not_found' },
     });
     expect(registry.list()).toEqual([
-      { name: 'echo', description: 'Returns a message.', risk: 'read' },
+      {
+        name: 'echo',
+        description: 'Returns a message.',
+        risk: 'read',
+        inputSchema: echoInput,
+        outputSchema: echoOutput,
+      },
     ]);
     expect(audits).toHaveLength(1);
   });

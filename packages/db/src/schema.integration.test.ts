@@ -57,7 +57,8 @@ type TenantTable =
   | 'chunks'
   | 'runs'
   | 'tool_calls'
-  | 'customers';
+  | 'customers'
+  | 'api_keys';
 
 interface RoleFlags extends QueryResultRow {
   rolsuper: boolean;
@@ -725,6 +726,7 @@ describe('tenant row-level security', () => {
       'runs',
       'tool_calls',
       'customers',
+      'api_keys',
     ];
 
     const visibleRows = await inAppUser(undefined, async () => {

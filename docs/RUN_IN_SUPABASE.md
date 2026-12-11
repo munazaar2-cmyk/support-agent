@@ -63,6 +63,7 @@ For a manual fallback, paste the applicable migration files into the Supabase SQ
 | 9 | `packages/db/migrations/009_agent_runs.sql` | Adds tenant-scoped agent runs and append-only tool-call records with forced RLS. |
 | 10 | `packages/db/migrations/010_agent_run_diagnostics_and_cost.sql` | Adds bounded model-output diagnostics and micro-dollar run-cost storage. |
 | 11 | `packages/db/migrations/011_customers.sql` | Adds tenant-scoped customer account facts with forced RLS; `app_user` gets SELECT/INSERT/UPDATE only (no DELETE). |
+| 12 | `packages/db/migrations/012_api_keys.sql` | Adds tenant-scoped API keys with forced RLS and a `SECURITY DEFINER` prefix resolver for pre-tenant authentication; `app_user` gets SELECT/INSERT/UPDATE only (no DELETE). |
 
 ### Set the app_user password
 

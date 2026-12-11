@@ -75,6 +75,7 @@ export {
   type RetryInfo,
   type RetryOptions,
 } from './retry.ts';
+export { RateLimiter, type RateLimitDecision, type RateLimiterOptions } from './rate-limit.ts';
 export {
   createToolRegistry,
   defineTool,
@@ -91,6 +92,7 @@ export {
   type ToolCallSuccess,
   type ToolDefinition,
   type ToolHandlerContext,
+  type PublicToolInfo,
   type ToolRegistry,
   type ToolRegistryRuntime,
   type ToolRisk,

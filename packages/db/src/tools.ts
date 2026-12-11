@@ -248,7 +248,7 @@ export interface SupportToolOptions {
 
 export function createSupportToolRegistry(
   options: SupportToolOptions,
-): ToolRegistry<PoolClient> {
+): ToolRegistry {
   const tools = [
     dbTool({
       name: 'get_account_status',
@@ -531,6 +531,7 @@ export function createSupportToolRegistry(
             tool: record.tool,
             inputHash: record.inputHash,
             status: record.status,
+            ...(record.keyPrefix === undefined ? {} : { keyPrefix: record.keyPrefix }),
           }]),
           record.reason,
         ],

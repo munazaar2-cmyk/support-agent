@@ -3,10 +3,16 @@ import express from 'express';
 import request from 'supertest';
 import { createApp, errorHandler } from './app.ts';
 
-vi.mock('@support-agent/db', () => ({
-  checkConnection: vi.fn(),
-  pool: { end: vi.fn() },
-}));
+import type * as DbModule from '@support-agent/db';
+
+vi.mock('@support-agent/db', async importOriginal => {
+  const actual = await importOriginal<typeof DbModule>();
+  return {
+    ...actual,
+    checkConnection: vi.fn(),
+    pool: { end: vi.fn() },
+  };
+});
 
 import { checkConnection } from '@support-agent/db';
 
