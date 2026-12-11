@@ -32,7 +32,9 @@ const IdSchema = z.string().uuid();
 const GetAccountInputSchema = z.object({ ticketId: IdSchema }).strict();
 const GetAccountOutputSchema = z.object({
   ticketId: IdSchema,
-  account: PolicyFactsSchema,
+  account: PolicyFactsSchema.extend({
+    displayName: z.string().max(200).nullish(),
+  }),
 });
 const GetPolicyInputSchema = z.object({});
 const PolicyOutputSchema = z.object({

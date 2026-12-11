@@ -21,6 +21,7 @@
     "db:migrate:test": "pnpm --filter @support-agent/db db:migrate:test",
     "docs:ingest": "pnpm --filter @support-agent/db docs:ingest",
     "db:seed-tenant": "pnpm --filter @support-agent/db db:seed-tenant",
+    "customers:import": "pnpm --filter @support-agent/db customers:import",
     "agent:run": "pnpm --filter @support-agent/agent agent:run",
     "db:seed-ticket": "pnpm --filter @support-agent/agent db:seed-ticket",
     "eval": "pnpm --filter @support-agent/evals eval",

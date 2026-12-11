@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   createSupportToolRegistry,
+  DbAccountProvider,
   FakeEmbedder,
   GeminiEmbedder,
   loadAgentTicket,
@@ -95,7 +96,9 @@ async function main(): Promise<void> {
       })
       : new FakeEmbedder();
     const toolRegistry = createSupportToolRegistry({
-      accountProvider: createDevelopmentAccountProvider(ticket),
+      accountProvider: liveConfig
+        ? new DbAccountProvider({ tenantId: ticket.tenantId })
+        : createDevelopmentAccountProvider(ticket),
       embedder,
       executor: liveConfig ? unavailableExecutor() : new FakeExecutor(),
     });
@@ -131,7 +134,7 @@ async function main(): Promise<void> {
       );
     }
     if (liveConfig) {
-      console.log('Live Gemini; only the seeded development ticket has fake account facts. Live action execution is disabled.');
+      console.log('Live Gemini; account facts come from app.customers. Live action execution is disabled.');
     }
   } finally {
     await resetPool();

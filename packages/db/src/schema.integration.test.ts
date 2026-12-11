@@ -9,6 +9,7 @@ import {
   DEFAULT_POLICY_RULES,
   canTransition,
   loadEnv,
+  verifyProposal,
   type ActionStatus,
 } from '@support-agent/core';
 import {
@@ -25,6 +26,7 @@ import { Client, Pool, type PoolClient } from 'pg';
 import { activatePolicy, createDraftPolicy, loadActivePolicy } from './policies.ts';
 import { createSupportToolRegistry } from './tools.ts';
 import {
+  AccountNotFoundError,
   FakeAccountProvider,
   FakeExecutor,
   type AccountProvider,
@@ -34,6 +36,12 @@ import { hashDocument, ingestDocument } from './documents.ts';
 import { z } from 'zod';
 import { ingestLocalDirectory } from './ingestion.ts';
 import { seedDevelopmentTenant } from './seed-tenant.ts';
+import { DbAccountProvider } from './customers.ts';
+import {
+  applyCustomerImport,
+  parseCustomerCsv,
+  previewCustomerImport,
+} from './customers-import.ts';
 
 type TenantTable =
   | 'tenants'
@@ -48,7 +56,8 @@ type TenantTable =
   | 'documents'
   | 'chunks'
   | 'runs'
-  | 'tool_calls';
+  | 'tool_calls'
+  | 'customers';
 
 interface RoleFlags extends QueryResultRow {
   rolsuper: boolean;
@@ -715,6 +724,7 @@ describe('tenant row-level security', () => {
       'chunks',
       'runs',
       'tool_calls',
+      'customers',
     ];
 
     const visibleRows = await inAppUser(undefined, async () => {
@@ -1318,5 +1328,127 @@ describe('database integrity', () => {
       ),
       '23514'
     );
+  });
+});
+
+describe('customers and account provider', () => {
+  const NOW = new Date('2025-06-01T00:00:00Z');
+  const HEADER =
+    'customer_ref,email,display_name,plan_name,billing_interval,subscription_status,' +
+    'amount_paid_cents,last_payment_at,usage_level,prior_refund_count,retention_offer_state';
+
+  function csvRow(ref: string, overrides: Record<string, string> = {}): string {
+    const cells: Record<string, string> = {
+      customer_ref: ref,
+      email: `${ref}@example.com`,
+      display_name: `Name ${ref}`,
+      plan_name: 'team',
+      billing_interval: 'monthly',
+      subscription_status: 'active',
+      amount_paid_cents: '4900',
+      last_payment_at: '2025-05-20T00:00:00Z',
+      usage_level: 'low',
+      prior_refund_count: '0',
+      retention_offer_state: 'none',
+      ...overrides,
+    };
+    return HEADER.split(',').map(column => cells[column] ?? '').join(',');
+  }
+
+  function recordsFromCsv(csv: string) {
+    const parsed = parseCustomerCsv(csv);
+    if (parsed.issues.length > 0 || parsed.duplicates.length > 0) {
+      throw new Error('test fixture failed to parse');
+    }
+    return parsed.records;
+  }
+
+  it('returns projected facts for the right tenant and customer', async () => {
+    await applyCustomerImport(tenantA, recordsFromCsv(
+      `${HEADER}\n${csvRow('c-known', { display_name: 'Casey Known' })}\n`,
+    ));
+    const provider = new DbAccountProvider({ tenantId: tenantA, now: () => NOW });
+    const account = await provider.getAccount('c-known');
+    expect(account).toMatchObject({
+      planName: 'team',
+      amountPaidCents: 4900,
+      daysSincePayment: 12,
+      usageLevel: 'low',
+      priorRefundCount: 0,
+      subscriptionStatus: 'active',
+      retentionOfferState: 'none',
+      displayName: 'Casey Known',
+    });
+    expect(account).not.toHaveProperty('email');
+    expect(account).not.toHaveProperty('extra');
+    expect(account).not.toHaveProperty('customerRef');
+  });
+
+  it('cannot read another tenant’s customer', async () => {
+    await applyCustomerImport(tenantB, recordsFromCsv(`${HEADER}\n${csvRow('shared-ref')}\n`));
+    const providerA = new DbAccountProvider({ tenantId: tenantA, now: () => NOW });
+    const providerB = new DbAccountProvider({ tenantId: tenantB, now: () => NOW });
+    await expect(providerA.getAccount('shared-ref')).rejects.toBeInstanceOf(AccountNotFoundError);
+    await expect(providerB.getAccount('shared-ref')).resolves.toMatchObject({ planName: 'team' });
+  });
+
+  it('fails closed for an unknown customer and the tool reports account_not_found', async () => {
+    const provider = new DbAccountProvider({ tenantId: tenantA, now: () => NOW });
+    await expect(provider.getAccount('does-not-exist')).rejects.toBeInstanceOf(AccountNotFoundError);
+
+    const { registry } = createTestToolRegistry(new FakeExecutor(), provider);
+    const result = await registry.call(toolContext('agent'), 'get_account_status', { ticketId: ticketA });
+    expect(result.status).toBe('failure');
+    if (result.status === 'failure') {
+      expect(result.error.code).toBe('account_not_found');
+    }
+  });
+
+  it('passes cancelled subscriptions through to the policy hard limit', async () => {
+    await applyCustomerImport(tenantA, recordsFromCsv(
+      `${HEADER}\n${csvRow('c-cancelled', { subscription_status: 'cancelled' })}\n`,
+    ));
+    const provider = new DbAccountProvider({ tenantId: tenantA, now: () => NOW });
+    const account = await provider.getAccount('c-cancelled');
+    expect(account.subscriptionStatus).toBe('cancelled');
+    const verification = verifyProposal(
+      { actionType: 'refund', amountCents: 1000, reason: 'test' },
+      account,
+      DEFAULT_POLICY_RULES,
+    );
+    expect(verification.result).not.toBe('approved');
+  });
+
+  it('previews without writing, applies, and is idempotent', async () => {
+    const csv = `${HEADER}\n${csvRow('imp-1')}\n${csvRow('imp-2', { plan_name: 'solo' })}\n`;
+    const records = recordsFromCsv(csv);
+
+    const before = await previewCustomerImport(tenantA, records);
+    expect(before.toInsert).toHaveLength(2);
+    const count = await getClient().query(
+      `SELECT count(*)::int AS n FROM app.customers
+       WHERE tenant_id = $1 AND customer_ref LIKE 'imp-%'`,
+      [tenantA],
+    );
+    expect(count.rows[0]?.n).toBe(0);
+
+    const applied = await applyCustomerImport(tenantA, records);
+    expect(applied).toEqual({ inserted: 2, updated: 0, unchanged: 0 });
+
+    const again = await applyCustomerImport(tenantA, records);
+    expect(again).toEqual({ inserted: 0, updated: 0, unchanged: 2 });
+
+    const changed = recordsFromCsv(`${HEADER}\n${csvRow('imp-1', { usage_level: 'high' })}\n`);
+    const updated = await applyCustomerImport(tenantA, changed);
+    expect(updated).toEqual({ inserted: 0, updated: 1, unchanged: 0 });
+    const provider = new DbAccountProvider({ tenantId: tenantA, now: () => NOW });
+    await expect(provider.getAccount('imp-1')).resolves.toMatchObject({ usageLevel: 'high' });
+  });
+
+  it('keeps imported customers invisible to other tenants', async () => {
+    const records = recordsFromCsv(`${HEADER}\n${csvRow('iso-1')}\n`);
+    await applyCustomerImport(tenantA, records);
+    const providerB = new DbAccountProvider({ tenantId: tenantB, now: () => NOW });
+    await expect(providerB.getAccount('iso-1')).rejects.toBeInstanceOf(AccountNotFoundError);
   });
 });

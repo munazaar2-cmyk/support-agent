@@ -1,0 +1,4 @@
+customer_ref,email,display_name,plan_name,billing_interval,subscription_status,amount_paid_cents,last_payment_at,usage_level,prior_refund_count,retention_offer_state
+c-1001,ada@example.com,"Ada Lovelace",team,monthly,active,4900,2025-05-20T10:00:00Z,low,0,none
+c-1002,grace@example.com,Grace Hopper,studio,annual,active,99000,2025-04-01T09:30:00Z,medium,1,offered
+c-1003,linus@example.com,Linus Torvalds,solo,monthly,cancelled,2900,2025-03-15T12:00:00Z,high,2,declined
