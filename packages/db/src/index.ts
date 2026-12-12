@@ -1,4 +1,5 @@
-export { checkConnection, resetPool, resolveTicketTenant, withTenant } from './pool.ts';
+export { createAuthUser } from './auth-users.ts';
+export { checkConnection, resetPool, resolveTicketTenant, withSystemClient, withTenant } from './pool.ts';
 export { assertTestDatabase } from './guard.ts';
 export {
   createDraftPolicy,

@@ -28,6 +28,7 @@
     "channels:init": "pnpm --filter @support-agent/db channels:init",
     "members:add": "pnpm --filter @support-agent/db members:add",
     "members:list": "pnpm --filter @support-agent/db members:list",
+    "users:create": "pnpm --filter @support-agent/db users:create",
     "agent:run": "pnpm --filter @support-agent/agent agent:run",
     "worker": "pnpm --filter @support-agent/worker worker",
     "db:seed-ticket": "pnpm --filter @support-agent/agent db:seed-ticket",

@@ -114,25 +114,61 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
   style.textContent = `
     :host { all: initial; }
     .sa-launcher { position: fixed; right: 20px; bottom: 20px; z-index: 2147483000;
-      width: 56px; height: 56px; border-radius: 50%; border: 0; cursor: pointer;
-      background: #2563eb; color: #fff; font-size: 24px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
-    .sa-panel { position: fixed; right: 20px; bottom: 88px; z-index: 2147483000;
-      width: 340px; max-width: calc(100vw - 40px); height: 440px; max-height: calc(100vh - 120px);
-      display: flex; flex-direction: column; background: #fff; color: #111;
-      border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.18);
-      font-family: system-ui, -apple-system, sans-serif; font-size: 14px; }
+      width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer;
+      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      box-shadow: 0 6px 20px rgba(79,70,229,.4); transition: transform .15s ease, box-shadow .15s ease; }
+    .sa-launcher:hover { transform: scale(1.06); box-shadow: 0 8px 24px rgba(79,70,229,.5); }
+    .sa-launcher:active { transform: scale(.97); }
+    .sa-launcher::after { content: ''; position: absolute; inset: 0; margin: auto;
+      width: 26px; height: 26px;
+      background: #fff; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z'/%3E%3C/svg%3E") center/contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z'/%3E%3C/svg%3E") center/contain no-repeat; }
+    .sa-panel { position: fixed; right: 20px; bottom: 90px; z-index: 2147483000;
+      width: 360px; max-width: calc(100vw - 40px); height: 500px; max-height: calc(100vh - 120px);
+      display: flex; flex-direction: column; background: #fff; color: #111827;
+      border: 1px solid #e5e7eb; border-radius: 16px; overflow: hidden;
+      box-shadow: 0 12px 40px rgba(15,23,42,.22);
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 14px; }
     .sa-hidden { display: none !important; }
-    .sa-header { padding: 12px 14px; border-bottom: 1px solid #e5e7eb; font-weight: 600; }
-    .sa-log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-    .sa-msg { max-width: 85%; padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; word-break: break-word; }
-    .sa-msg-customer { align-self: flex-end; background: #2563eb; color: #fff; }
-    .sa-msg-agent { align-self: flex-start; background: #f3f4f6; color: #111; }
-    .sa-status { align-self: center; color: #6b7280; font-size: 12px; padding: 4px; }
+    .sa-header { display: flex; align-items: center; gap: 10px; padding: 12px 14px;
+      background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff; }
+    .sa-avatar { width: 34px; height: 34px; border-radius: 50%; flex: none;
+      background: rgba(255,255,255,.2); display: flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 15px; }
+    .sa-header-text { flex: 1; min-width: 0; }
+    .sa-header-title { font-weight: 600; font-size: 14px; line-height: 1.2; }
+    .sa-header-sub { font-size: 11px; opacity: .85; line-height: 1.3; }
+    .sa-close { border: 0; background: rgba(255,255,255,.15); color: #fff; width: 28px; height: 28px;
+      border-radius: 8px; cursor: pointer; font-size: 16px; line-height: 1; flex: none; }
+    .sa-close:hover { background: rgba(255,255,255,.28); }
+    .sa-log { flex: 1; overflow-y: auto; padding: 14px 12px; display: flex; flex-direction: column; gap: 8px;
+      background: #f8fafc; }
+    .sa-msg { max-width: 82%; padding: 9px 13px; border-radius: 16px; white-space: pre-wrap;
+      word-break: break-word; line-height: 1.45; box-shadow: 0 1px 2px rgba(15,23,42,.06); }
+    .sa-msg-customer { align-self: flex-end; background: linear-gradient(135deg, #4f46e5, #6366f1);
+      color: #fff; border-bottom-right-radius: 4px; }
+    .sa-msg-agent { align-self: flex-start; background: #fff; color: #111827;
+      border: 1px solid #e5e7eb; border-bottom-left-radius: 4px; }
+    .sa-status { align-self: center; color: #6b7280; font-size: 12px; padding: 4px;
+      display: flex; align-items: center; gap: 6px; }
+    .sa-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%;
+      background: #a5b4fc; animation: sa-pulse 1.2s ease-in-out infinite; }
+    @keyframes sa-pulse { 0%,100% { opacity: .3; } 50% { opacity: 1; } }
     .sa-error { align-self: center; color: #b91c1c; font-size: 12px; padding: 4px; text-align: center; }
-    .sa-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e5e7eb; }
-    .sa-input { flex: 1; border: 1px solid #d1d5db; border-radius: 8px; padding: 8px 10px; font-size: 14px; }
-    .sa-send { border: 0; border-radius: 8px; background: #2563eb; color: #fff; padding: 8px 14px; cursor: pointer; }
-    .sa-send:disabled { opacity: .5; cursor: default; }
+    .sa-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #e5e7eb; background: #fff; }
+    .sa-input { flex: 1; border: 1px solid #d1d5db; border-radius: 999px; padding: 9px 14px;
+      font-size: 14px; outline: none; transition: border-color .15s ease, box-shadow .15s ease; }
+    .sa-input:focus { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,.15); }
+    .sa-send { border: 0; border-radius: 50%; width: 38px; height: 38px; flex: none; cursor: pointer;
+      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      box-shadow: 0 2px 8px rgba(79,70,229,.35); transition: transform .12s ease; }
+    .sa-send:hover { transform: scale(1.06); }
+    .sa-send:disabled { opacity: .5; cursor: default; transform: none; }
+    .sa-send::after { content: ''; display: block; width: 16px; height: 16px; margin: 11px auto 0;
+      background: #fff; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2.01 21L23 12 2.01 3 2 10l15 2-15 2z'/%3E%3C/svg%3E") center/contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2.01 21L23 12 2.01 3 2 10l15 2-15 2z'/%3E%3C/svg%3E") center/contain no-repeat; }
+    .sa-footer { padding: 6px; text-align: center; font-size: 10px; color: #9ca3af;
+      border-top: 1px solid #f3f4f6; background: #fff; }
   `;
   shadow.appendChild(style);
 
@@ -140,17 +176,37 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
   launcher.className = 'sa-launcher';
   launcher.type = 'button';
   launcher.setAttribute('aria-label', 'Open support chat');
-  launcher.textContent = '💬';
 
   const panel = doc.createElement('div');
   panel.className = 'sa-panel sa-hidden';
   const header = doc.createElement('div');
   header.className = 'sa-header';
-  header.textContent = 'Support';
+  const avatar = doc.createElement('div');
+  avatar.className = 'sa-avatar';
+  avatar.textContent = 'S';
+  const headerText = doc.createElement('div');
+  headerText.className = 'sa-header-text';
+  const headerTitle = doc.createElement('div');
+  headerTitle.className = 'sa-header-title';
+  headerTitle.textContent = 'Support';
+  const headerSub = doc.createElement('div');
+  headerSub.className = 'sa-header-sub';
+  headerSub.textContent = 'We typically reply within a few minutes';
+  headerText.appendChild(headerTitle);
+  headerText.appendChild(headerSub);
+  const closeButton = doc.createElement('button');
+  closeButton.className = 'sa-close';
+  closeButton.type = 'button';
+  closeButton.setAttribute('aria-label', 'Close chat');
+  closeButton.textContent = '✕';
+  header.appendChild(avatar);
+  header.appendChild(headerText);
+  header.appendChild(closeButton);
   const log = doc.createElement('div');
   log.className = 'sa-log';
   const statusLine = doc.createElement('div');
-  statusLine.className = 'sa-status';
+  statusLine.className = 'sa-status sa-hidden';
+  statusLine.textContent = 'Thinking…';
   const errorLine = doc.createElement('div');
   errorLine.className = 'sa-error';
   const form = doc.createElement('form');
@@ -164,14 +220,18 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
   const sendButton = doc.createElement('button');
   sendButton.className = 'sa-send';
   sendButton.type = 'submit';
-  sendButton.textContent = 'Send';
+  sendButton.setAttribute('aria-label', 'Send message');
   form.appendChild(input);
   form.appendChild(sendButton);
+  const footer = doc.createElement('div');
+  footer.className = 'sa-footer';
+  footer.textContent = 'Powered by Support Agent';
   panel.appendChild(header);
   panel.appendChild(log);
   panel.appendChild(statusLine);
   panel.appendChild(errorLine);
   panel.appendChild(form);
+  panel.appendChild(footer);
   shadow.appendChild(launcher);
   shadow.appendChild(panel);
 
@@ -194,7 +254,8 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
   }
 
   function setStatus(text: string): void {
-    statusLine.textContent = text;
+    statusLine.textContent = text || 'Thinking…';
+    statusLine.classList.toggle('sa-hidden', text.length === 0);
   }
 
   function setError(text: string): void {
@@ -303,6 +364,8 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
     schedulePoll(idleFor > IDLE_AFTER_MS ? SLOW_POLL_MS : FAST_POLL_MS);
   }
 
+  let welcomed = false;
+
   function openPanel(): void {
     panelOpen = true;
     closedAt = null;
@@ -310,6 +373,10 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
     panel.classList.remove('sa-hidden');
     launcher.classList.add('sa-hidden');
     input.focus();
+    if (!welcomed) {
+      welcomed = true;
+      appendBubble('agent', 'Hi there! How can we help you today?');
+    }
     void ensureSession().then(ok => {
       if (ok) {
         void poll();
@@ -335,6 +402,8 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
       openPanel();
     }
   });
+
+  closeButton.addEventListener('click', closePanel);
 
   form.addEventListener('submit', event => {
     event.preventDefault();
