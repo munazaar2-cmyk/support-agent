@@ -2,7 +2,7 @@
 
 ## Open
 
-- (Steps 9–11) BLOCKED — Supabase migration apply fails with a checksum mismatch on `001_app_schema_and_role.sql`: stored `035e99bb…`, current file `ff990ef8…`. The runner correctly stops. The stored checksum was recorded when 001 was first applied; the file was later changed (commit `90ba7b6` "restore applied migration 001 checksum" added 2 lines) without updating Supabase's `public.schema_migrations`. Options: (a) if the 2 added lines are comment/no-op, update the stored checksum in `public.schema_migrations` to `ff990ef883666150490877f2c4b35cb787f743bbe824abe1db68a5596fa158d4` via the Supabase SQL editor, then re-run `pnpm db:migrate --apply`; or (b) reconcile manually per `docs/RUN_IN_SUPABASE.md`. Do NOT edit the migration file. Until resolved, `pnpm db:migrate --apply` cannot apply 011–013. Dry run (`pnpm db:migrate`) lists all files and does not connect, so it cannot show real pending status — use the read-only status query in the runbook. Then import 3 fake customers for the dev tenant so smoke tests have data:
+- (Steps 9–11) RESOLVED — the `001` checksum mismatch was a line-ending issue, not a content change. `.gitattributes` now pins each migration's eol to match what Supabase stored (CRLF: 001-004, 007-008, 010; LF: 005, 006, 009+). `pnpm db:migrate --apply` succeeded 2026-12-12: 011–014 applied, post-apply checks PASS (19 tables). Guarded by `packages/db/src/migrations-eol.test.ts`. Remaining from that item: import 3 fake customers for the dev tenant so smoke tests have data:
   1. Create the dev tenant if needed: `pnpm db:seed-tenant --apply` (note the printed tenant UUID).
   2. Save `docs/examples/customers.example.csv` (already fake data) and run `pnpm customers:import --tenant <uuid> --file docs/examples/customers.example.csv` to preview, then again with `--apply`.
 - (Step 10) Create the first API key against Supabase, e.g. `pnpm keys:create --tenant <uuid> --name "dev" --kind read --tools list_tickets,get_policy,search_docs,get_account_status` — store the printed key in your secret store; it is shown once.
@@ -20,7 +20,7 @@
 - (Step 11) Run the background worker wherever the API runs: `pnpm worker` (needs `DATABASE_URL`, `POSTMARK_SERVER_TOKEN`, `WIDGET_SESSION_SECRET`, `APP_ENCRYPTION_KEY`, Gemini vars; `WORKER_CONCURRENCY` optional, default 2). Without `POSTMARK_SERVER_TOKEN`, email sends stay queued and retry every 30 minutes — widget replies still work.
 - (Step 11) Local webhook smoke test: expose the API publicly (e.g. `cloudflared tunnel --url http://localhost:<PORT>` or ngrok), point Postmark's inbound webhook at the tunnel URL, send a real email, and watch `pnpm worker` logs + the ticket in the DB.
 - (Step 12) Dashboard (apps/dashboard) setup:
-  1. Apply migrations 011–014 to Supabase first (blocked by the 001 checksum issue above — resolve that first).
+  1. Migrations 011–014 are already applied to Supabase (2026-12-12, post-apply checks PASS).
   2. In Supabase Auth settings: enable the Email provider, set the Site URL to your dashboard origin, and add redirect URLs for `https://<dashboard>/auth/callback` and `http://localhost:3000/auth/callback` for local dev.
   3. Create the first login user in Supabase Auth (Authentication → Users → Add user). Copy its `auth.users.id` UUID.
   4. Grant workspace membership: `pnpm members:add --tenant <uuid> --email <email> --role owner --user-id <uuid>` (roles: viewer < admin < owner; see `pnpm members:list`). Without a membership row the user lands on `/no-workspace`.

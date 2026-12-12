@@ -77,7 +77,10 @@ describe('migration line-ending pins', () => {
     }
   });
 
-  it('keeps the Supabase-applied prefix on crlf and the rest on lf', () => {
+  it('keeps each migration on the eol Supabase applied it with', () => {
+    // Verified against public.schema_migrations stored checksums:
+    // 001-004, 007-008 and 010 were applied from CRLF checkouts; 005, 006
+    // and 009, 011+ from LF.
     const crlf = files.filter(file => eolFor(file, pins) === 'crlf');
     const lf = files.filter(file => eolFor(file, pins) === 'lf');
     expect(crlf).toEqual([
@@ -85,11 +88,14 @@ describe('migration line-ending pins', () => {
       '002_tenant_tables.sql',
       '003_rls_and_grants.sql',
       '004_integrity_triggers.sql',
-      '005_tenants_launch_only.sql',
-      '006_policies.sql',
       '007_autonomy_settings.sql',
       '008_documents_and_chunks.sql',
+      '010_agent_run_diagnostics_and_cost.sql',
     ]);
-    expect(lf.length).toBe(files.length - 8);
+    expect(lf).toEqual(expect.arrayContaining([
+      '005_tenants_launch_only.sql',
+      '006_policies.sql',
+    ]));
+    expect(lf.length).toBe(files.length - crlf.length);
   });
 });
