@@ -1,4 +1,32 @@
 export { createAuthUser } from './auth-users.ts';
+export {
+  AccessRequestSchema,
+  AccessRequestStatusSchema,
+  acceptInvite,
+  generateInviteToken,
+  getInviteByTokenHash,
+  countCustomers,
+  countDocuments,
+  getTenantProfile,
+  getTenantLaunchStatus,
+  updateTenantName,
+  hashInviteToken,
+  INVITE_TTL_MS,
+  isPlatformAdmin,
+  LaunchStatusSchema,
+  listAccessRequests,
+  pendingAccessRequestCount,
+  reviewAccessRequest,
+  setTenantLaunchStatus,
+  submitAccessRequest,
+  type AccessRequest,
+  type AccessRequestInput,
+  type AccessRequestStatus,
+  type GeneratedInvite,
+  type InviteInfo,
+  type LaunchStatus,
+  type ReviewAccessRequestInput,
+} from './onboarding.ts';
 export { checkConnection, resetPool, resolveTicketTenant, withSystemClient, withTenant } from './pool.ts';
 export { assertTestDatabase } from './guard.ts';
 export {
@@ -18,6 +46,8 @@ export {
   searchDocuments,
   documentSearchDefaults,
   type DocumentSource,
+  type DocumentKind,
+  DocumentKindSchema,
   type IngestDocumentInput,
   type IngestDocumentResult,
   type SearchDocumentResult,

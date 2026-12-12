@@ -18,6 +18,7 @@ const dbMocks = vi.hoisted(() => ({
   ticketHasPendingAction: vi.fn(),
   updateTicketStatus: vi.fn(),
   dailyModelSpendMicro: vi.fn(),
+  getTenantLaunchStatus: vi.fn(),
 }));
 
 vi.mock('@support-agent/db', async importOriginal => {
@@ -103,6 +104,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   dbMocks.getLastOutboundSentAt.mockResolvedValue(null);
   dbMocks.getTenantChannelConfig.mockResolvedValue(null);
+  dbMocks.getTenantLaunchStatus.mockResolvedValue('live');
 });
 
 describe('executeRunTicketJob', () => {
@@ -147,6 +149,24 @@ describe('executeRunTicketJob', () => {
       channelConfig: async () => ({ dailyCostCapMicro: 0 }),
     }, job());
     expect(runAgentFn).toHaveBeenCalled();
+  });
+
+  it('skips the agent entirely while the workspace is in draft', async () => {
+    const store = replyStore(widgetTicket());
+    const runAgentFn = vi.fn();
+    dbMocks.getTenantLaunchStatus.mockResolvedValue('draft');
+    const outcome = await executeRunTicketJob({
+      replyStore: store,
+      runAgentFn,
+      dailySpendMicro: async () => 0,
+      channelConfig: async () => ({ dailyCostCapMicro: 0 }),
+    }, job());
+    expect(outcome).toBe('done');
+    expect(runAgentFn).not.toHaveBeenCalled();
+    expect(store.createOutbound).not.toHaveBeenCalled();
+    expect(store.appendInternalNote).toHaveBeenCalledWith(
+      TENANT, TICKET, expect.stringContaining('draft'),
+    );
   });
 
   it('completes immediately when the ticket is gone', async () => {

@@ -44,11 +44,13 @@ interface Harness {
   ticketsByThread: Map<string, TicketRecord>;
   ticketsById: Map<string, TicketRecord>;
   customers: Map<string, { customerRef: string }>;
+  notes: Array<Record<string, unknown>>;
 }
 
 function buildApp(options: {
   resolved?: ResolvedInboundChannel | null;
   appendThrows?: boolean;
+  launch?: 'draft' | 'live';
 } = {}): Harness {
   const resolved = options.resolved === undefined ? channel() : options.resolved;
   const created: Array<Record<string, unknown>> = [];
@@ -58,6 +60,7 @@ function buildApp(options: {
   const ticketsByThread = new Map<string, TicketRecord>();
   const ticketsById = new Map<string, TicketRecord>();
   const customers = new Map<string, { customerRef: string }>();
+  const notes: Array<Record<string, unknown>> = [];
   let counter = 0;
 
   const deps: InboundEmailDeps = {
@@ -96,11 +99,16 @@ function buildApp(options: {
       enqueued.push({ tenantId, ticketId });
       return 'job-1';
     }),
+    launchStatus: vi.fn(async () => options.launch ?? ('live' as const)),
+    appendInternalNote: vi.fn(async input => {
+      notes.push(input as unknown as Record<string, unknown>);
+      return undefined;
+    }),
   };
   const app = express();
   app.use(express.json({ limit: '2mb' }));
   app.use('/v1/inbound/email', createInboundEmailRouter(deps));
-  return { app, created, appended, enqueued, existingMessages, ticketsByThread, ticketsById, customers };
+  return { app, created, appended, enqueued, existingMessages, ticketsByThread, ticketsById, customers, notes };
 }
 
 function postmarkPayload(overrides: Record<string, unknown> = {}) {
@@ -157,6 +165,20 @@ describe('POST /v1/inbound/email/:token', () => {
       body: 'I need help with my invoice.',
     });
     expect(enqueued).toEqual([{ tenantId: TENANT, ticketId: res.body.ticketId }]);
+  });
+
+  it('tickets for a human without running the agent while in draft', async () => {
+    const { app, created, enqueued, notes } = buildApp({ launch: 'draft' });
+    const res = await request(app)
+      .post(`/v1/inbound/email/${TOKEN}`)
+      .set('X-Inbound-Secret', SECRET)
+      .send(postmarkPayload());
+    expect(res.status).toBe(200);
+    expect(res.body.ticketId).toBeDefined();
+    expect(created).toHaveLength(1);
+    expect(enqueued).toHaveLength(0);
+    expect(notes).toHaveLength(1);
+    expect(String(notes[0]?.body)).toContain('draft');
   });
 
   it('accepts HTTP Basic auth with the secret as password', async () => {

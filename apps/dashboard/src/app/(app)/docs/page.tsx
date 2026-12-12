@@ -37,6 +37,9 @@ export default async function DocsPage() {
                       <td className="max-w-xs truncate py-2 pr-3">{d.title}</td>
                       <td className="py-2 pr-3">
                         <Badge tone={d.source === 'url' ? 'blue' : 'gray'}>{d.source}</Badge>
+                        {d.kind === 'extra' ? (
+                          <Badge tone="amber">extra</Badge>
+                        ) : null}
                         <span className="ml-2 font-mono text-xs text-muted">
                           {d.urlOrPath}
                         </span>

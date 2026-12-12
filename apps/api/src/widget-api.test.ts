@@ -53,6 +53,7 @@ function buildApp(options: {
   resolvedChannel?: ResolvedWidgetChannel | null;
   claims?: WidgetSessionClaims | null;
   identity?: VerifiedIdentity | null;
+  launch?: 'draft' | 'live';
 } = {}): Harness {
   const sessions: WidgetSessionClaims[] = [];
   const tickets = new Map<string, TicketRecord>();
@@ -111,6 +112,9 @@ function buildApp(options: {
       enqueued.push({ tenantId, ticketId });
       return 'job-1';
     }),
+    launchStatus: vi.fn(async () => options.launch ?? ('live' as const)),
+    createOutbound: vi.fn(async input => ({ id: `out-${input.ticketId}` })),
+    enqueueSend: vi.fn(async () => 'send-job-1'),
     listSent: vi.fn(async () => sent),
     ticketState: vi.fn(async () => ({ status: 'open', agentBusy: false })),
   };
@@ -284,6 +288,27 @@ describe('POST /v1/widget/messages', () => {
       body: 'My export button is broken',
     });
     expect(enqueued).toEqual([{ tenantId: TENANT, ticketId: res.body.ticketId }]);
+  });
+
+  it('does not run the agent in draft — tickets for a human and sends a notice', async () => {
+    const { app, messages, enqueued, deps } = buildApp({ launch: 'draft' });
+    const token = await makeSession(app);
+    const res = await request(app)
+      .post('/v1/widget/messages')
+      .set('Origin', ORIGIN)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ text: 'hello?' });
+    expect(res.status).toBe(200);
+    expect(enqueued).toHaveLength(0);
+    expect(deps.createOutbound).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel: 'widget',
+        status: 'approved',
+        body: expect.stringContaining("isn't available yet"),
+      }),
+    );
+    expect(deps.enqueueSend).toHaveBeenCalled();
+    expect(messages).toHaveLength(1);
   });
 
   it('reuses the existing ticket for the same session', async () => {

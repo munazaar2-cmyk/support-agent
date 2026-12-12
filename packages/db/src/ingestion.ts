@@ -8,7 +8,7 @@ import {
   parseDocument,
   type DocumentFormat,
 } from './document-content.ts';
-import { hashDocument, ingestDocument, type IngestDocumentResult } from './documents.ts';
+import { hashDocument, ingestDocument, type DocumentKind, type IngestDocumentResult } from './documents.ts';
 import { safeWebLimits, PublicUrlLoader, validatePublicHttpUrl } from './safe-web.ts';
 import type { Embedder } from './embeddings.ts';
 
@@ -94,6 +94,7 @@ async function findLocalFiles(root: string): Promise<LocalFile[]> {
 export async function ingestLocalDirectory(options: {
   tenantId: string;
   directory: string;
+  kind?: DocumentKind;
   embedder: Embedder;
   tenantTransaction?: typeof withTenant;
 }): Promise<IngestionSummary> {
@@ -127,6 +128,7 @@ export async function ingestLocalDirectory(options: {
       title: document.title,
       content: document.text,
       contentHash: hashDocument(rawContent),
+      kind: options.kind,
       embedder: options.embedder,
     }, options.tenantTransaction);
     addResult(summary, result);
@@ -148,6 +150,7 @@ function formatFromContentType(contentType: string): DocumentFormat {
 export async function ingestPublicUrls(options: {
   tenantId: string;
   urls: readonly string[];
+  kind?: DocumentKind;
   embedder: Embedder;
   loader?: PublicUrlLoader;
   tenantTransaction?: typeof withTenant;
@@ -174,6 +177,7 @@ export async function ingestPublicUrls(options: {
       title: document.title,
       content: document.text,
       contentHash: hashDocument(response.body),
+      kind: options.kind,
       embedder: options.embedder,
     }, options.tenantTransaction);
     addResult(summary, result);

@@ -6,11 +6,13 @@ import {
   type Permission,
 } from '@support-agent/core';
 import {
+  isPlatformAdmin,
   listMemberships,
   getMembership,
   MemberRoleSchema,
   type Membership,
 } from '@support-agent/db';
+import { redirect } from 'next/navigation';
 import { createClient } from './supabase/server.ts';
 
 export interface SessionUser {
@@ -104,7 +106,6 @@ export async function createDefaultAuthDeps(): Promise<AuthDeps> {
 }
 
 export async function requireSession(): Promise<TenantContext> {
-  const { redirect } = await import('next/navigation');
   const deps = await createDefaultAuthDeps();
   try {
     return await resolveTenantContext(deps);
@@ -123,4 +124,32 @@ export async function requirePermissionOrThrow(permission: Permission): Promise<
   const ctx = await requireSession();
   requirePermission(ctx, permission);
   return ctx;
+}
+
+export interface PlatformAdminContext {
+  user: SessionUser;
+}
+
+/**
+ * Platform admins are a separate flag from tenant roles (app.platform_admins,
+ * seeded only via the platform-admins CLI). They see the access-request
+ * queue; tenant owner/admin roles grant nothing here.
+ */
+export async function requirePlatformAdmin(): Promise<PlatformAdminContext> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const userId = user?.id ?? null;
+  const userEmail = user?.email ?? null;
+  if (!userId) {
+    redirect('/login');
+  }
+  const admin = await isPlatformAdmin(userId);
+  if (!admin) {
+    redirect('/');
+  }
+  return {
+    user: { id: userId, email: userEmail },
+  };
 }

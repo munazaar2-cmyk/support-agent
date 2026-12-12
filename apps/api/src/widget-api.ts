@@ -2,10 +2,12 @@ import express, { type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
 import {
   appendMessage,
+  createOutboundMessage,
   createTicket,
   createWidgetSessionToken,
   enqueueJob,
   findTicketByThread,
+  getTenantLaunchStatus,
   getWidgetTicketState,
   listSentOutboundForTicket,
   resolveWidgetChannel,
@@ -67,6 +69,15 @@ export interface WidgetDeps {
     metadata: Record<string, unknown>;
   }): Promise<string>;
   enqueueRun(tenantId: string, ticketId: string): Promise<unknown>;
+  launchStatus(tenantId: string): Promise<'draft' | 'live'>;
+  createOutbound(input: {
+    tenantId: string;
+    ticketId: string;
+    channel: 'widget';
+    body: string;
+    status: 'approved';
+  }): Promise<{ id: string }>;
+  enqueueSend(tenantId: string, outboundId: string): Promise<unknown>;
   listSent(tenantId: string, ticketId: string, afterId?: string): Promise<Array<{
     id: string;
     body: string;
@@ -356,7 +367,20 @@ export function createWidgetRouter(deps: WidgetDeps): Router {
       direction: 'inbound',
       metadata: { sessionId: claims.sessionId, channel: 'widget' },
     });
-    await deps.enqueueRun(tenantId, ticket.id);
+    // Draft workspaces do not run the agent for real customers: the message
+    // is still ticketed for a human, and the visitor gets a polite notice.
+    if ((await deps.launchStatus(tenantId)) === 'draft') {
+      const outbound = await deps.createOutbound({
+        tenantId,
+        ticketId: ticket.id,
+        channel: 'widget',
+        body: "Thanks for reaching out — our AI assistant isn't available yet, but we've logged your message and a member of the team will reply soon.",
+        status: 'approved',
+      });
+      await deps.enqueueSend(tenantId, outbound.id);
+    } else {
+      await deps.enqueueRun(tenantId, ticket.id);
+    }
     res.json({ ok: true, ticketId: ticket.id });
   });
 
@@ -406,6 +430,10 @@ export function defaultWidgetDeps(): WidgetDeps {
     appendMessage: input => appendMessage(input),
     enqueueRun: (tenantId, ticketId) =>
       enqueueJob(tenantId, 'run_ticket', { reason: 'widget_message' }, ticketId),
+    launchStatus: tenantId => getTenantLaunchStatus(tenantId),
+    createOutbound: input => createOutboundMessage(input),
+    enqueueSend: (tenantId, outboundId) =>
+      enqueueJob(tenantId, 'send_message', { outboundMessageId: outboundId }, null),
     listSent: (tenantId, ticketId, afterId) =>
       listSentOutboundForTicket(tenantId, ticketId, afterId),
     ticketState: (tenantId, ticketId) => getWidgetTicketState(tenantId, ticketId),

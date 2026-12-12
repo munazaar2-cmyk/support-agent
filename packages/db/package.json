@@ -25,7 +25,10 @@
     "channels:init": "tsx src/channels-init-cli.ts",
     "members:add": "tsx src/members-cli.ts add",
     "members:list": "tsx src/members-cli.ts list",
-    "users:create": "tsx src/users-cli.ts create"
+    "users:create": "tsx src/users-cli.ts create",
+    "platform-admins:add": "tsx src/platform-admins-cli.ts add",
+    "platform-admins:list": "tsx src/platform-admins-cli.ts list",
+    "platform-admins:remove": "tsx src/platform-admins-cli.ts remove"
   },
   "dependencies": {
     "@google/genai": "^2.32.0",

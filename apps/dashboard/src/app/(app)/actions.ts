@@ -327,10 +327,14 @@ export async function testPolicyAction(
 
 // ---------- Docs ----------
 
-export async function ingestDocUrlsAction(urls: string[]): Promise<ActionResult> {
+export async function ingestDocUrlsAction(
+  urls: string[],
+  kind: 'primary' | 'extra' = 'primary',
+): Promise<ActionResult> {
   try {
     const c = await ctx('docs.manage');
     const parsed = z.array(z.string().url().max(2000)).min(1).max(20).parse(urls);
+    const docKind = z.enum(['primary', 'extra']).parse(kind);
     // Cheap pre-check: reject obviously private hosts before queueing; the
     // worker's ingestion performs the full SSRF guard after DNS resolution.
     for (const url of parsed) {
@@ -345,7 +349,7 @@ export async function ingestDocUrlsAction(urls: string[]): Promise<ActionResult>
         return { ok: false, message: `Refusing private address: ${host}` };
       }
     }
-    await enqueueJob(c.tenantId, 'ingest_docs', { urls: parsed });
+    await enqueueJob(c.tenantId, 'ingest_docs', { urls: parsed, kind: docKind });
     refresh();
     return { ok: true, message: 'Ingestion queued.' };
   } catch (error) {
@@ -360,6 +364,8 @@ export async function uploadDocFilesAction(formData: FormData): Promise<ActionRe
     if (files.length === 0 || files.length > 50) {
       return { ok: false, message: 'Provide between 1 and 50 files.' };
     }
+    const kindField = formData.get('kind');
+    const docKind = kindField === 'extra' ? 'extra' : 'primary';
     const embedder =
       process.env.GEMINI_API_KEY && process.env.GEMINI_EMBEDDING_MODEL
         ? new GeminiEmbedder({
@@ -387,6 +393,7 @@ export async function uploadDocFilesAction(formData: FormData): Promise<ActionRe
           title: file.name,
           content,
           contentHash: hashDocument(content),
+          kind: docKind,
           embedder,
         });
         results.push({ name: file.name, ok: true });

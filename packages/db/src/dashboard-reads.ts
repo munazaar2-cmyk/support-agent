@@ -721,6 +721,7 @@ export async function getPolicyRules(
 export const DocumentSummarySchema = z.object({
   id: z.string().uuid(),
   source: z.enum(['file', 'url']),
+  kind: z.enum(['primary', 'extra']),
   urlOrPath: z.string(),
   title: z.string(),
   chunkCount: z.number().int(),
@@ -734,12 +735,13 @@ export async function listDocuments(tenantId: string): Promise<DocumentSummary[]
     const result = await client.query<{
       id: string;
       source: 'file' | 'url';
+      kind: string;
       url_or_path: string;
       title: string;
       chunk_count: string;
       updated_at: string | Date;
     }>(
-      `SELECT d.id, d.source, d.url_or_path, d.title, d.updated_at,
+      `SELECT d.id, d.source, d.kind, d.url_or_path, d.title, d.updated_at,
               (SELECT count(*) FROM app.chunks ch WHERE ch.document_id = d.id)::text AS chunk_count
        FROM app.documents d WHERE d.tenant_id = $1 ORDER BY d.updated_at DESC LIMIT 200`,
       [validTenant],
@@ -748,6 +750,7 @@ export async function listDocuments(tenantId: string): Promise<DocumentSummary[]
       DocumentSummarySchema.parse({
         id: r.id,
         source: r.source,
+        kind: r.kind,
         urlOrPath: r.url_or_path,
         title: r.title,
         chunkCount: Number(r.chunk_count),

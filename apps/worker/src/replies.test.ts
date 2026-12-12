@@ -115,40 +115,31 @@ describe('containsCompletionClaim', () => {
 });
 
 describe('handleAgentRunResult — answer', () => {
-  it('queues a pending reply when auto-send is off', async () => {
+  it('auto-sends the answer without approval', async () => {
     const h = buildStore({ config: config({ autoSendAnswers: false }) });
     const result = await handleAgentRunResult(h.store, { ...input, decision: decision() });
-    expect(result.autoSent).toBe(false);
-    expect(h.outbounds).toHaveLength(1);
-    expect(h.outbounds[0]).toMatchObject({ status: 'pending_approval', channel: 'widget' });
-    expect(h.sends).toHaveLength(0);
-    expect(h.statuses).toEqual(['waiting_approval']);
-  });
-
-  it('auto-sends when enabled, confident, and cited', async () => {
-    const h = buildStore({ config: config({ autoSendAnswers: true }) });
-    const result = await handleAgentRunResult(h.store, { ...input, decision: decision() });
     expect(result.autoSent).toBe(true);
-    expect(h.outbounds[0]).toMatchObject({ status: 'approved' });
-    expect(h.sends).toEqual([{ tenantId: TENANT, outboundId: 'out-1' }]);
+    expect(h.outbounds).toHaveLength(1);
+    expect(h.outbounds[0]).toMatchObject({ status: 'approved', channel: 'widget' });
+    expect(h.sends).toHaveLength(1);
     expect(h.statuses).toEqual(['answered']);
   });
 
-  it('does not auto-send below the confidence or citation threshold', async () => {
+  it('auto-sends even below the old confidence or citation threshold', async () => {
     const h = buildStore({ config: config({ autoSendAnswers: true }) });
     await handleAgentRunResult(h.store, {
       ...input,
       decision: decision({ confidence: 0.5 }),
     });
-    expect(h.outbounds[0]).toMatchObject({ status: 'pending_approval' });
-    expect(h.statuses).toEqual(['waiting_approval']);
+    expect(h.outbounds[0]).toMatchObject({ status: 'approved' });
+    expect(h.statuses).toEqual(['answered']);
 
     const h2 = buildStore({ config: config({ autoSendAnswers: true }) });
     await handleAgentRunResult(h2.store, {
       ...input,
       decision: decision({ citations: [] }),
     });
-    expect(h2.outbounds[0]).toMatchObject({ status: 'pending_approval' });
+    expect(h2.outbounds[0]).toMatchObject({ status: 'approved' });
   });
 
   it('threads email replies to the last inbound message id', async () => {
@@ -169,19 +160,19 @@ describe('handleAgentRunResult — answer', () => {
 });
 
 describe('handleAgentRunResult — propose_action', () => {
-  it('sends the fixed holding reply pending approval', async () => {
+  it('sends the fixed holding reply without approval while the action waits', async () => {
     const h = buildStore({ config: config({ autoSendAnswers: true }) });
     const result = await handleAgentRunResult(h.store, {
       ...input,
       decision: decision({ kind: 'propose_action' }),
     });
-    expect(result.autoSent).toBe(false);
+    expect(result.autoSent).toBe(true);
     expect(h.outbounds[0]).toMatchObject({
-      status: 'pending_approval',
+      status: 'approved',
       body: HOLDING_REPLY,
     });
-    expect(h.sends).toHaveLength(0);
-    expect(h.statuses).toEqual(['waiting_approval']);
+    expect(h.sends).toHaveLength(1);
+    expect(h.statuses).toEqual(['answered']);
   });
 
   it('suppresses the holding reply for unreachable channels', async () => {
@@ -242,12 +233,12 @@ describe('handleAgentRunResult — completion-claim guard', () => {
       ...input,
       decision: decision({ reply: 'Your refund has been processed and sent.' }),
     });
-    expect(result.autoSent).toBe(false);
+    expect(result.autoSent).toBe(true);
     expect(h.outbounds[0]).toMatchObject({
-      status: 'pending_approval',
+      status: 'approved',
       body: HOLDING_REPLY,
     });
-    expect(h.statuses).toEqual(['waiting_approval']);
+    expect(h.statuses).toEqual(['answered']);
   });
 
   it('lets the same text through when no action is pending', async () => {

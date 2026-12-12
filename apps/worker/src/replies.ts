@@ -178,23 +178,24 @@ export async function handleAgentRunResult(
       await store.setTicketStatus(input.tenantId, input.ticketId, 'waiting_approval');
       return { outboundId: null, autoSent: false };
     }
-    const queued = await queueCustomerReply(store, input, ticket, config, body, false);
+    // The fixed holding message is customer-facing text, not an account
+    // action — it sends without approval. Only the action itself waits.
+    const queued = await queueCustomerReply(store, input, ticket, config, body, true);
     return queued;
   }
 
-  // answer | needs_clarification — same approval rules. If an account action
-  // is still pending and the reply claims it already happened, fall back to
-  // the holding reply and keep it pending (defence in depth).
-  let autoSend = config.autoSendAnswers &&
-    decision.confidence >= config.autoSendMinConfidence &&
-    decision.citations.length > 0;
+  // answer | needs_clarification — customer-facing replies send without
+  // approval. If an account action is still pending and the reply claims it
+  // already happened, fall back to the fixed holding reply (also safe to
+  // send) — defence in depth.
   let body = decision.reply;
   const pendingAction = store.hasPendingAction
     ? await store.hasPendingAction(input.tenantId, input.ticketId)
     : false;
   if (pendingAction && containsCompletionClaim(decision.reply)) {
-    body = HOLDING_REPLY;
-    autoSend = false;
+    body = containsCompletionClaim(HOLDING_REPLY)
+      ? "Thanks — I've sent your request to our team for review."
+      : HOLDING_REPLY;
   }
   if (!reachable) {
     await store.appendInternalNote(
@@ -202,12 +203,8 @@ export async function handleAgentRunResult(
       input.ticketId,
       `Agent ${decision.kind} (confidence ${decision.confidence.toFixed(2)}): ${decision.reply}`,
     );
-    await store.setTicketStatus(
-      input.tenantId,
-      input.ticketId,
-      autoSend ? 'answered' : 'waiting_approval',
-    );
+    await store.setTicketStatus(input.tenantId, input.ticketId, 'answered');
     return { outboundId: null, autoSent: false };
   }
-  return queueCustomerReply(store, input, ticket, config, body, autoSend);
+  return queueCustomerReply(store, input, ticket, config, body, true);
 }

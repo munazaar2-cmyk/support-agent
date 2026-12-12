@@ -9,6 +9,9 @@ import { EmbeddingSchema, type Embedder, type Embedding } from './embeddings.ts'
 const DocumentSourceSchema = z.enum(['file', 'url']);
 export type DocumentSource = z.infer<typeof DocumentSourceSchema>;
 
+export const DocumentKindSchema = z.enum(['primary', 'extra']);
+export type DocumentKind = z.infer<typeof DocumentKindSchema>;
+
 const DocumentRowSchema = z.object({
   id: z.string().uuid(),
   content_hash: z.string().regex(/^[0-9a-f]{64}$/),
@@ -39,6 +42,7 @@ export interface IngestDocumentInput {
   title: string;
   content: string;
   contentHash: string;
+  kind?: DocumentKind;
   embedder: Embedder;
 }
 
@@ -98,6 +102,7 @@ export async function ingestDocument(
     title: z.string().trim().min(1),
     content: z.string().trim().min(1),
     contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+    kind: DocumentKindSchema.default('primary'),
   }).parse(input);
 
   const existing = await tenantTransaction(validated.tenantId, async client => {
@@ -160,11 +165,12 @@ export async function ingestDocument(
   const documentId = await tenantTransaction(validated.tenantId, async client => {
     const result = await client.query<QueryResultRow>(
       `INSERT INTO app.documents
-         (tenant_id, source, url_or_path, title, content_hash)
-       VALUES ($1, $2, $3, $4, $5)
+         (tenant_id, source, url_or_path, title, content_hash, kind)
+       VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (tenant_id, source, url_or_path)
        DO UPDATE SET title = EXCLUDED.title,
                      content_hash = EXCLUDED.content_hash,
+                     kind = EXCLUDED.kind,
                      updated_at = now()
        RETURNING id, content_hash, title`,
       [
@@ -173,6 +179,7 @@ export async function ingestDocument(
         validated.urlOrPath,
         validated.title,
         validated.contentHash,
+        validated.kind,
       ],
     );
     const row = result.rows[0];

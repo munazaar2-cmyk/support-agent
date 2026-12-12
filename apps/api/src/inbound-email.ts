@@ -7,6 +7,7 @@ import {
   findCustomerByEmail,
   findTicketById,
   findTicketByThread,
+  getTenantLaunchStatus,
   messageExistsByExternalId,
   resolveInboundChannel,
   type ResolvedInboundChannel,
@@ -44,6 +45,12 @@ export interface InboundEmailDeps {
     metadata: Record<string, unknown>;
   }): Promise<string>;
   enqueueRun(tenantId: string, ticketId: string): Promise<unknown>;
+  launchStatus(tenantId: string): Promise<'draft' | 'live'>;
+  appendInternalNote(input: {
+    tenantId: string;
+    ticketId: string;
+    body: string;
+  }): Promise<unknown>;
 }
 
 function apiError(res: Response, status: number, code: string, message: string): void {
@@ -202,7 +209,17 @@ export function createInboundEmailRouter(deps: InboundEmailDeps): Router {
       res.json({ ok: true, duplicate: true });
       return;
     }
-    await deps.enqueueRun(channel.tenantId, ticket.id);
+    // Draft workspaces do not run the agent: the email is still ticketed for
+    // a human with an internal note explaining why nothing was sent back.
+    if ((await deps.launchStatus(channel.tenantId)) === 'draft') {
+      await deps.appendInternalNote({
+        tenantId: channel.tenantId,
+        ticketId: ticket.id,
+        body: 'Workspace is in draft mode — the agent did not reply. Reply manually from the dashboard.',
+      });
+    } else {
+      await deps.enqueueRun(channel.tenantId, ticket.id);
+    }
     res.json({ ok: true, ticketId: ticket.id });
   });
 
@@ -222,6 +239,16 @@ export function defaultInboundEmailDeps(): InboundEmailDeps {
     appendMessage: input => appendMessage(input),
     enqueueRun: (tenantId, ticketId) =>
       enqueueJob(tenantId, 'run_ticket', { reason: 'email_message' }, ticketId),
+    launchStatus: tenantId => getTenantLaunchStatus(tenantId),
+    appendInternalNote: input =>
+      appendMessage({
+        tenantId: input.tenantId,
+        ticketId: input.ticketId,
+        role: 'human',
+        body: input.body,
+        direction: 'internal',
+        metadata: { source: 'inbound-email' },
+      }),
   };
 }
 

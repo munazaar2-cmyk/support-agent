@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { cookies } from 'next/headers';
+import { isPlatformAdmin, pendingAccessRequestCount } from '@support-agent/db';
 import { requireSession } from '../../lib/auth.ts';
 import { signOutAction, switchTenantAction } from './actions.ts';
 import { permissionsForRole, type Permission } from '@support-agent/core';
@@ -22,6 +23,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const perms = new Set(permissionsForRole(ctx.role));
   const store = await cookies();
   const currentTenant = store.get('sa_tenant')?.value ?? ctx.tenantId;
+  const platformAdmin = await isPlatformAdmin(ctx.user.id);
+  const pendingCount = platformAdmin
+    ? await pendingAccessRequestCount(ctx.user.id)
+    : 0;
 
   return (
     <div className="flex min-h-screen">
@@ -70,6 +75,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               {item.label}
             </Link>
           ))}
+          {platformAdmin ? (
+            <Link
+              href="/access-requests"
+              className="flex items-center justify-between rounded px-3 py-2 text-sm text-fg hover:bg-bg"
+            >
+              Access requests
+              {pendingCount > 0 ? (
+                <span className="rounded-full bg-accent px-2 py-0.5 text-xs text-accent-fg">
+                  {pendingCount}
+                </span>
+              ) : null}
+            </Link>
+          ) : null}
         </nav>
         <div className="border-t border-line p-3">
           <div className="truncate text-xs text-muted">{ctx.user.email}</div>

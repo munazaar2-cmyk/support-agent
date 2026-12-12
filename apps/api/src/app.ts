@@ -82,6 +82,26 @@ export function createApp(deps: AppDeps = {}): Express {
     res.sendFile(widgetBundle);
   });
 
+  // Minimal widget host page for local testing/e2e: serves an HTML page that
+  // loads /widget.js with the key from ?key=. Same-origin, so the page origin
+  // is the API origin — add it to the tenant's allowed origins to use it.
+  app.get('/widget-demo', (_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!doctype html>
+<html><head><meta charset="utf-8"><title>Widget demo</title></head>
+<body style="font-family:system-ui;margin:2rem">
+<h1>Widget demo</h1>
+<p>Use the bubble in the corner to chat with the support agent.</p>
+<script>
+  const key = new URLSearchParams(location.search).get('key') || '';
+  const s = document.createElement('script');
+  s.src = '/widget.js';
+  s.dataset.key = key;
+  document.body.appendChild(s);
+</script>
+</body></html>`);
+  });
+
   app.use((_req, res) => {
     res.status(404).json({ error: 'not found' });
   });

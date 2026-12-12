@@ -1,7 +1,7 @@
 'use server';
 
 import { z } from 'zod';
-import { createAuthUser, withSystemClient } from '@support-agent/db';
+import { signupMode } from '../../lib/signup-mode.ts';
 
 const SignUpSchema = z.object({
   email: z.string().email().max(320),
@@ -13,6 +13,12 @@ export interface SignUpState {
   error: string | null;
 }
 
+/**
+ * Self-signup endpoint. Access is invite-only: accounts are created from
+ * approved access requests (/invite/<token>) or the users:create CLI.
+ * SIGNUP_MODE=open is a documented future option and is refused at runtime
+ * unless an SMTP sender is configured — see lib/signup-mode.ts.
+ */
 export async function signUpWithPassword(
   _prev: SignUpState,
   formData: FormData,
@@ -24,28 +30,19 @@ export async function signUpWithPassword(
   if (!parsed.success) {
     return { ok: false, error: 'Enter a valid email and a password of at least 8 characters.' };
   }
-
-  // Accounts are created directly in auth.users (pre-confirmed, no email) so
-  // sign-up works without an SMTP provider. A new account has no workspace
-  // access until a tenant_members row is added by an admin.
+  let mode: 'invite_only' | 'open';
   try {
-    await withSystemClient(async client => {
-      await client.query('BEGIN');
-      try {
-        await createAuthUser(client, parsed.data.email, parsed.data.password);
-        await client.query('COMMIT');
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      }
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : '';
-    if (message.includes('already exists')) {
-      return { ok: false, error: 'An account with this email already exists. Try signing in.' };
-    }
-    return { ok: false, error: 'Account creation failed. Please try again.' };
+    mode = signupMode();
+  } catch {
+    return { ok: false, error: 'Self-signup is not available yet.' };
   }
-
-  return { ok: true, error: null };
+  if (mode !== 'open') {
+    return {
+      ok: false,
+      error: 'Sign-up is invite-only. Use your invite link or request access.',
+    };
+  }
+  // Open self-signup is not implemented yet; reaching here means SMTP is
+  // configured but the flow still needs Supabase Auth signUp wiring.
+  return { ok: false, error: 'Self-signup is not available yet.' };
 }

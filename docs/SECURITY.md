@@ -182,6 +182,57 @@ actor is always refused by the tool itself.
   table); no `dangerouslySetInnerHTML`. Approvals show customer facts so a
   human sees the same context the policy engine used.
 
+## Invite-only onboarding (migration 015/016)
+
+- **Public landing + access requests** (`/` and `submit_access_request`):
+  writes go through a SECURITY DEFINER function that can only INSERT into
+  `app.access_requests` — it cannot read or modify anything else (tested).
+  Server-side Zod validation, length caps, a honeypot field, per-IP and
+  per-email rate limits, and identical success responses for duplicates,
+  honeypot hits and rate-limit hits (no email enumeration). All request
+  fields are stored and rendered as plain text.
+- **Platform admins** are a separate flag in `app.platform_admins` (forced
+  RLS, no policies — only the SECURITY DEFINER review functions and the
+  `platform-admins:*` CLIs touch it). A tenant owner is NOT a platform
+  admin; `/access-requests` calls `requirePlatformAdmin()` which checks the
+  flag, not the membership role. Approve/reject are written to
+  `app.platform_audit_log`.
+- **Invites**: only the SHA-256 hash of the token is stored
+  (`generateInviteToken`, 32-byte base64url, 7-day TTL, single use). The
+  plaintext token exists only in the admin's one-time display and the
+  invitee's URL. `accept_invite` is SECURITY DEFINER with pinned
+  `search_path`; it creates the tenant, owner membership, default policy and
+  channels row only for a valid unused invite and only for the invited
+  `auth.users` id — it cannot create memberships for another user or join an
+  existing tenant (tested).
+- **Sign-up is invite-only**: `SIGNUP_MODE` defaults to `invite_only`; the
+  open sign-up path is removed and `SIGNUP_MODE=open` throws unless `SMTP_*`
+  vars are configured. Accounts are created by `users:create` (CLI, human)
+  or invite acceptance via Supabase Auth `signUp` — the dashboard never
+  writes `auth.users` directly and holds no privileged DB credentials
+  (`DATABASE_URL` is `app_user`; forced RLS applies everywhere).
+- **Launch gating**: `tenants.launch_status` (`draft`/`live`) can only be
+  changed through `set_tenant_launch_status` — migration 016 revoked the
+  broad column UPDATE on `app.tenants` so members cannot flip it directly.
+  Launch requires ≥1 ingested document and an active policy, is owner-only,
+  and is audited. In `draft`, the widget and inbound-email endpoints do not
+  run the agent (a ticket is created for a human plus a "not available yet"
+  notice), the worker skips queued `run_ticket` jobs, and only the
+  onboarding test chat (which cannot create actions) works.
+- **Customer-facing replies auto-send; actions do not**: answers, holding
+  replies and handoff acknowledgements are queued as `approved` and sent
+  without approval; account ACTIONS still go through the per-action
+  autonomy/approval path. A defence-in-depth check downgrades any reply
+  that claims an action already happened while one is pending.
+- **Document `kind`**: uploads/URLs are tagged `primary` or `extra`
+  (migration 016); extra docs are labelled on the Docs page so customers'
+  internal FAQs are distinguishable from official docs.
+- **Known limitation**: invite acceptance depends on Supabase Auth
+  `signUp`; with "Confirm email" ON, Supabase's built-in mailer is
+  rate-limited (~a few/hour) and invites fail. The dashboard therefore
+  requires "Confirm email" OFF (documented in `docs/MANUAL_STEPS.md`) — no
+  email is sent at any point in the flow.
+
 ## Secret and credential rotation
 
 - `APP_USER_PASSWORD` (Supabase `app_user` role): rotate by changing the

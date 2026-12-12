@@ -29,10 +29,14 @@
     "members:add": "pnpm --filter @support-agent/db members:add",
     "members:list": "pnpm --filter @support-agent/db members:list",
     "users:create": "pnpm --filter @support-agent/db users:create",
+    "platform-admins:add": "pnpm --filter @support-agent/db platform-admins:add",
+    "platform-admins:list": "pnpm --filter @support-agent/db platform-admins:list",
+    "platform-admins:remove": "pnpm --filter @support-agent/db platform-admins:remove",
     "agent:run": "pnpm --filter @support-agent/agent agent:run",
     "worker": "pnpm --filter @support-agent/worker worker",
     "db:seed-ticket": "pnpm --filter @support-agent/agent db:seed-ticket",
     "eval": "pnpm --filter @support-agent/evals eval",
+    "test:e2e": "pnpm --filter @support-agent/e2e test",
     "eval:compare": "pnpm --filter @support-agent/evals eval:compare"
   },
   "devDependencies": {

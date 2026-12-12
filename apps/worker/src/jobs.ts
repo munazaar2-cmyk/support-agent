@@ -10,6 +10,7 @@ import {
   getLastOutboundSentAt,
   getOutboundMessage,
   getTenantChannelConfig,
+  getTenantLaunchStatus,
   markOutboundFailed,
   markOutboundSent,
   requeueJob,
@@ -60,6 +61,7 @@ export interface RunTicketJobDeps {
   channelConfig?: (tenantId: string) => Promise<{
     dailyCostCapMicro?: number | null;
   } | null>;
+  launchStatus?: (tenantId: string) => Promise<'draft' | 'live'>;
   now?: () => number;
 }
 
@@ -75,6 +77,18 @@ export async function executeRunTicketJob(
   const store = deps.replyStore ?? defaultReplyStore;
   const ticket = await store.findTicket(tenantId, ticketId);
   if (!ticket) {
+    return 'done';
+  }
+
+  // Draft workspaces never run the agent for real customers, even if a job
+  // was queued before a pause or enqueued through another path.
+  const launch = await (deps.launchStatus ?? getTenantLaunchStatus)(tenantId);
+  if (launch === 'draft') {
+    await store.appendInternalNote(
+      tenantId,
+      ticketId,
+      'Run skipped: workspace is in draft mode. The agent only runs after launch.',
+    );
     return 'done';
   }
 
@@ -210,6 +224,7 @@ export interface IngestDocsJobDeps {
   ingest?: (input: {
     tenantId: string;
     urls: string[];
+    kind?: 'primary' | 'extra';
   }) => Promise<unknown>;
 }
 
@@ -223,13 +238,14 @@ export async function executeIngestDocsJob(
   if (urls.length === 0) {
     return 'done';
   }
+  const kind = job.payload.kind === 'extra' ? 'extra' : 'primary';
   const ingest =
     deps.ingest ??
     (async () => {
       throw new Error('docs_ingest_not_configured');
     });
   try {
-    await ingest({ tenantId: job.tenantId, urls: urls.slice(0, 20) });
+    await ingest({ tenantId: job.tenantId, urls: urls.slice(0, 20), kind });
     return 'done';
   } catch {
     // Individual URL failures are reported inside the summary; a thrown error
