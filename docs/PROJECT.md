@@ -42,7 +42,7 @@ pnpm TypeScript monorepo.
 - `packages/agent` — Gemini agent loop (**implemented**: model interface, fake/Gemini clients, tenant-bound tools, validated decisions, handoffs, caps, and CLI)
 - `packages/mcp` — MCP server over Streamable HTTP, one Server per session, mounted at `/mcp` (**implemented**: key-authenticated sessions, per-call re-auth, registry-derived tools)
 - `packages/executors` — Stripe and app-API behind an interface (**scaffolded placeholder only**)
-- `apps/api` — Express, pg-boss jobs (**implemented so far**: /health, `/v1` tool API with API-key auth, `/mcp`; no job queue yet)
+- `apps/api` — Express (**implemented**: /health, `/v1` tool API with API-key auth, `/mcp` MCP server, `/v1/widget` sessions/messages/poll, `/v1/inbound/email/:token` Postmark webhook, `/widget.js` static bundle; no job queue — `apps/worker` polls `app.jobs` instead)
 - `apps/dashboard` — Next.js App Router + Supabase Auth + Tailwind (**implemented**: approvals, tickets, policy, autonomy, action log, docs, customers, channels, API keys; per-action authorization, nonce CSP, security headers)
 
 ## Database foundation (Step 3)
@@ -94,6 +94,30 @@ Policy rules are versioned per tenant and include conditions, an outcome (allow,
 - Single Launch plan: $99/month with 100 resolved tickets; $0.80 per additional resolved ticket
 - Free trial: 3 days; no money-back guarantee
 
+## Channels (Step 11)
+
+Three intake surfaces feed the same ticket pipeline: the embeddable chat widget (`apps/widget`, Shadow DOM, `/widget.js`, optional signed customer-identity JWT), inbound email via Postmark (`/v1/inbound/email/:token`, RFC threading, auto-reply/loop filtering), and direct API/MCP tool calls. `apps/worker` (`pnpm worker`) claims `app.jobs` (run_ticket, send_message, ingest_docs) with per-tenant fairness, a daily model-spend cap, email send throttling, and an `app.outbound_messages` outbox with `pending_approval` gating. Identity is tiered: verified widget JWT > api/dashboard channel > email-matched (read-only, actions stay "suggest" unless the tenant opts in) > anonymous (fails closed).
+
+## Dashboard (Step 12)
+
+`apps/dashboard` is a Next.js App Router app using Supabase Auth (email/password) for login and `app.tenant_members` roles (viewer/admin/owner) mapped to permissions in `packages/core/src/authz.ts`. Screens: Approvals (approve/reject/edit proposed actions, approve/edit replies, rerun), Tickets (list, detail with run trace, internal notes), Policy (versioned rule editor + tester + activation), Autonomy (per-action suggest/approve/automatic), Action log (filterable audit + CSV export), Docs (ingest/search), Customers (list/import), Channels (init/rotate credentials, settings), API keys (create/list/revoke). Every server action re-checks permission, Zod-validates input, and all DB access runs as `app_user` under forced RLS. Nonce-based CSP and full security headers are set in middleware; a build-time scan asserts no secrets reach client bundles.
+
+## API surface (Steps 10–11)
+
+| Surface | Path | Auth |
+|---|---|---|
+| Health | `GET /health` | none |
+| Tool API | `GET /v1/tools`, `POST /v1/tools/:name`, `POST /v1/customers:upsert`, `GET /v1/health` | bearer API key (`sa_live_…`, hashed, scoped, revocable) |
+| MCP | `/mcp` (Streamable HTTP) | bearer API key, re-authed per call |
+| Widget | `POST /v1/widget/sessions`, `POST /v1/widget/messages`, `GET /v1/widget/messages` | widget public key + Origin, then session token |
+| Inbound email | `POST /v1/inbound/email/:token` | path token + shared secret (header or Basic) |
+| Static | `GET /widget.js` | none |
+| Dashboard | Next.js app | Supabase session + tenant membership |
+
+## Measured cost (live eval, gemini-3.5-flash-lite)
+
+12-ticket live sample (2026-12-12): mean **$0.000812**/ticket, p95 $0.001744; latency p50 3.0s, p95 31.2s. Full 36-ticket live run earlier: 32/36 correct (88.9%), 0 wrong actions. Mock harness: 36/36, 0 wrong actions, 5/5 injections resisted. Pricing estimates remain unverified — confirm before production.
+
 ## Open decisions
 
 - What counts as a resolved ticket for billing
@@ -102,4 +126,4 @@ Policy rules are versioned per tenant and include conditions, an outcome (allow,
 
 ## Next steps
 
-Step 9 adds the customers table, database-backed account provider, and import CLI so real tenants can supply customer facts. The eval harness from Step 8 lives in `evals/` (`pnpm eval --mock|--live`).
+The MVP is feature-complete through Step 12 (dashboard). Remaining pre-billing work is verification and handoff docs (Step 13): `docs/HANDOFF_BILLING.md` specifies the Stripe billing build, `docs/FINAL_REPORT.md` summarizes the MVP. Billing, real executors and deploy are explicitly out of scope until the human approves.

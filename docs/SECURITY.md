@@ -181,3 +181,35 @@ actor is always refused by the tool itself.
 - XSS: all user/customer content renders as text (`MessageBody`, ticket
   table); no `dangerouslySetInnerHTML`. Approvals show customer facts so a
   human sees the same context the policy engine used.
+
+## Secret and credential rotation
+
+- `APP_USER_PASSWORD` (Supabase `app_user` role): rotate by changing the
+  role password in Supabase, updating `DATABASE_URL`/`APP_DATABASE_URL`
+  connection strings everywhere they are used (API, worker, dashboard,
+  CLIs, `.env`), then re-running `pnpm db:migrate --apply` is NOT required —
+  the runner only sets the password when it changes; verify app_user can
+  still log in with the new password.
+- Widget secrets: `pnpm channels:init --tenant <uuid> ...` re-run rotates
+  `widget_secret_enc`/hash, the inbound token and inbound secret. Old widget
+  identity JWTs stop verifying immediately; update the host backend's
+  signing secret and re-embed if the public key changed (it does not —
+  `widget_public_key` is stable per tenant).
+- Inbound email credentials: rotation via `channels:init` issues a new
+  inbound token (new webhook URL path) and secret; update the Postmark
+  inbound webhook URL/password at the same time or mail will 401.
+- API keys: revoke in the dashboard (API keys screen) or
+  `pnpm keys:revoke --tenant <uuid> --key-id <id>`; create a replacement
+  with `pnpm keys:create`. Revocation is checked on every API/MCP call
+  (per-call re-auth), so a stolen key dies immediately. Keys are stored
+  as SHA-256 hashes only and shown once at creation.
+- `WIDGET_SESSION_SECRET`: rotating invalidates all live widget sessions
+  (customers re-open the widget; tickets are unaffected).
+- `APP_ENCRYPTION_KEY`: rotating requires re-encrypting every
+  `widget_secret_enc`; there is no automatic re-encryption — rotate
+  channel secrets via `channels:init` after changing the key, or plan a
+  migration. Treat this key as the most sensitive env secret.
+- `POSTMARK_SERVER_TOKEN`: rotate in the Postmark dashboard and update
+  `.env`; queued email jobs retry automatically.
+- `SUPABASE_ANON_KEY` / `SUPABASE_URL`: managed by Supabase project
+  settings; the anon key is public-safe by design (RLS does the work).

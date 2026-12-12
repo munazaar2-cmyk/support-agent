@@ -1203,6 +1203,157 @@ describe('database integrity', () => {
     });
   });
 
+  describe('customer identity guard', () => {
+    async function insertChannelTicket(options: {
+      channel: 'widget' | 'email';
+      identityVerified?: boolean;
+      emailMatched?: boolean;
+    }): Promise<string> {
+      const id = randomUUID();
+      await getClient().query(
+        `INSERT INTO app.tickets
+           (id, tenant_id, customer_ref, customer_email, subject, channel, identity_verified, email_matched)
+         VALUES ($1, $2, 'customer-a', 'a@example.invalid', 'Channel ticket', $3, $4, $5)`,
+        [
+          id,
+          tenantA,
+          options.channel,
+          options.identityVerified ?? false,
+          options.emailMatched ?? false,
+        ],
+      );
+      return id;
+    }
+
+    it('refuses account reads and money actions for anonymous widget visitors', async () => {
+      const ticketId = await insertChannelTicket({ channel: 'widget' });
+      const { registry } = createTestToolRegistry();
+
+      await expect(
+        registry.call(toolContext('agent'), 'get_account_status', { ticketId }),
+      ).resolves.toMatchObject({
+        status: 'failure',
+        error: { code: 'identity_unverified' },
+      });
+      await expect(
+        registry.call(toolContext('agent'), 'propose_action', {
+          ticketId,
+          actionType: 'refund',
+          amountCents: 1000,
+          reason: 'Duplicate payment.',
+          params: {},
+          idempotencyKey: `anon-${randomUUID()}`,
+        }),
+      ).resolves.toMatchObject({
+        status: 'failure',
+        error: { code: 'identity_unverified' },
+      });
+    });
+
+    it('allows account reads for a verified widget identity', async () => {
+      const ticketId = await insertChannelTicket({
+        channel: 'widget',
+        identityVerified: true,
+      });
+      const { registry } = createTestToolRegistry();
+      await expect(
+        registry.call(toolContext('agent'), 'get_account_status', { ticketId }),
+      ).resolves.toMatchObject({ status: 'success' });
+    });
+
+    it('treats unmatched email senders as anonymous', async () => {
+      const ticketId = await insertChannelTicket({ channel: 'email' });
+      const { registry } = createTestToolRegistry();
+      await expect(
+        registry.call(toolContext('agent'), 'propose_action', {
+          ticketId,
+          actionType: 'refund',
+          amountCents: 1000,
+          reason: 'Duplicate payment.',
+          params: {},
+          idempotencyKey: `unmatched-${randomUUID()}`,
+        }),
+      ).resolves.toMatchObject({
+        status: 'failure',
+        error: { code: 'identity_unverified' },
+      });
+    });
+
+    it('lets an email-matched customer read but only suggests money actions by default', async () => {
+      // Autonomy 'approve' isolates the identity guard: without it the same
+      // proposal would reach 'proposed'.
+      await getClient().query(
+        `INSERT INTO app.autonomy_settings (tenant_id, action_type, mode)
+         VALUES ($1, 'refund', 'approve')
+         ON CONFLICT (tenant_id, action_type) DO UPDATE SET mode = EXCLUDED.mode`,
+        [tenantA],
+      );
+      const ticketId = await insertChannelTicket({
+        channel: 'email',
+        emailMatched: true,
+      });
+      const { registry } = createTestToolRegistry();
+
+      await expect(
+        registry.call(toolContext('agent'), 'get_account_status', { ticketId }),
+      ).resolves.toMatchObject({ status: 'success' });
+
+      const idempotencyKey = `email-suggest-${randomUUID()}`;
+      await expect(
+        registry.call(toolContext('agent'), 'propose_action', {
+          ticketId,
+          actionType: 'refund',
+          amountCents: 1000,
+          reason: 'Duplicate payment.',
+          params: {},
+          idempotencyKey,
+        }),
+      ).resolves.toMatchObject({
+        status: 'success',
+        data: { verification: 'approved', status: 'suggested', actionId: null },
+      });
+      const actions = await getClient().query(
+        'SELECT id FROM app.actions WHERE tenant_id = $1 AND idempotency_key = $2',
+        [tenantA, idempotencyKey],
+      );
+      expect(actions.rowCount).toBe(0);
+    });
+
+    it('proposes normally for email-matched customers when the tenant opts in', async () => {
+      await getClient().query(
+        `INSERT INTO app.autonomy_settings (tenant_id, action_type, mode)
+         VALUES ($1, 'refund', 'approve')
+         ON CONFLICT (tenant_id, action_type) DO UPDATE SET mode = EXCLUDED.mode`,
+        [tenantA],
+      );
+      await getClient().query(
+        `INSERT INTO app.tenant_channels
+           (tenant_id, widget_public_key, inbound_email_token, settings)
+         VALUES ($1, $2, $3, '{"email_identity_allows_actions": true}'::jsonb)`,
+        [tenantA, `wk_test_${randomUUID().replaceAll('-', '')}`, `inb_${randomUUID()}`],
+      );
+      const ticketId = await insertChannelTicket({
+        channel: 'email',
+        emailMatched: true,
+      });
+      const { registry } = createTestToolRegistry();
+      const idempotencyKey = `email-allowed-${randomUUID()}`;
+      await expect(
+        registry.call(toolContext('agent'), 'propose_action', {
+          ticketId,
+          actionType: 'refund',
+          amountCents: 1000,
+          reason: 'Duplicate payment.',
+          params: {},
+          idempotencyKey,
+        }),
+      ).resolves.toMatchObject({
+        status: 'success',
+        data: { verification: 'approved', status: 'proposed' },
+      });
+    });
+  });
+
   describe('policy persistence', () => {
     it('isolates policies and their rules between tenants', async () => {
       const policyA = randomUUID();

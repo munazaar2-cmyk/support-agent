@@ -35,6 +35,14 @@ Steps 1 through 12 are complete. The tenant database foundation, policy engine, 
 - `pnpm eval --mock|--live [--limit N] [--category X] [--ticket ID]...` — run the golden-ticket eval harness against the guarded Docker database (`evals/`)
 - `pnpm eval:compare <a.json> <b.json>` — diff two eval reports
 - `pnpm customers:import --tenant <uuid> --file <path.csv|json> [--apply]` — dry-run by default; see `docs/CUSTOMERS.md`
+- `pnpm worker` — run the background job worker (widget/email replies, docs ingest, run_ticket jobs)
+- `pnpm db:migrate [--apply]` / `pnpm db:migrate:test [--apply]` — Supabase / Docker-test migration runner
+- `pnpm db:seed-tenant --apply` — create a development tenant with the default policy
+- `pnpm docs:ingest --tenant <uuid> --path <dir> [--live]` — ingest documentation into pgvector
+- `pnpm channels:init --tenant <uuid> --origin <url>...` — create/rotate widget + inbound-email channel credentials (prints secrets once)
+- `pnpm members:add|list` — manage dashboard workspace memberships (`--tenant --email --role --user-id`)
+- `pnpm --filter @support-agent/dashboard dev|build` — run/build the Next.js dashboard
+- `pnpm --filter @support-agent/widget build` — build the embeddable widget bundle (`/widget.js`)
 
 ## Key rules (Supabase keys)
 

@@ -7,3 +7,5 @@ allowBuilds:
   esbuild@0.28.2: true
   '@google/genai': false
   protobufjs: false
+overrides:
+  cross-spawn: ^7.1.1
