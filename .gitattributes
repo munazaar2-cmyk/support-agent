@@ -1,6 +1,12 @@
-/packages/db/migrations/009_agent_runs.sql text eol=lf
-/packages/db/migrations/010_agent_run_diagnostics_and_cost.sql text eol=lf
-/packages/db/migrations/011_customers.sql text eol=lf
-/packages/db/migrations/012_api_keys.sql text eol=lf
-/packages/db/migrations/013_channels_jobs_outbox.sql text eol=lf
-/packages/db/migrations/014_tenant_members.sql text eol=lf
+# Migration checksums are computed over the raw working-tree bytes, so every
+# platform must check out identical line endings. Supabase applied 001-008
+# from a CRLF checkout and 009+ from LF checkouts — keep those pins forever.
+/packages/db/migrations/*.sql text eol=lf
+/packages/db/migrations/001_app_schema_and_role.sql text eol=crlf
+/packages/db/migrations/002_tenant_tables.sql text eol=crlf
+/packages/db/migrations/003_rls_and_grants.sql text eol=crlf
+/packages/db/migrations/004_integrity_triggers.sql text eol=crlf
+/packages/db/migrations/005_tenants_launch_only.sql text eol=crlf
+/packages/db/migrations/006_policies.sql text eol=crlf
+/packages/db/migrations/007_autonomy_settings.sql text eol=crlf
+/packages/db/migrations/008_documents_and_chunks.sql text eol=crlf
