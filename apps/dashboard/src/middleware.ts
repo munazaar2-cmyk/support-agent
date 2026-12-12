@@ -8,7 +8,7 @@ export async function middleware(request: NextRequest) {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   const nonce = btoa(String.fromCharCode(...bytes));
-  const csp = buildCsp(nonce, SUPABASE_ORIGIN);
+  const csp = buildCsp(nonce, SUPABASE_ORIGIN, process.env.NODE_ENV !== 'production');
 
   // Propagate nonce + CSP to Server Components via request headers; Next.js
   // parses the nonce out of the CSP header for its own bootstrap scripts.

@@ -26,4 +26,10 @@ describe('buildCsp', () => {
     expect(bare).toContain("connect-src 'self'");
     expect(bare).not.toContain('connect-src  ');
   });
+
+  it('only allows eval when explicitly enabled (dev mode)', () => {
+    expect(buildCsp('n', '', true)).toContain("'unsafe-eval'");
+    expect(buildCsp('n', '', false)).not.toContain('unsafe-eval');
+    expect(csp).not.toContain('unsafe-eval');
+  });
 });
