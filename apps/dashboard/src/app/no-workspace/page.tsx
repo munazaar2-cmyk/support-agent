@@ -1,3 +1,5 @@
+import { signOutAction } from '../(app)/actions.ts';
+
 export default function NoWorkspacePage() {
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
@@ -9,6 +11,14 @@ export default function NoWorkspacePage() {
           <code className="rounded bg-bg px-1">pnpm members:add</code> with your
           user id.
         </p>
+        <form action={signOutAction} className="mt-6">
+          <button
+            type="submit"
+            className="rounded border border-line px-4 py-2 text-sm hover:bg-bg"
+          >
+            Sign out
+          </button>
+        </form>
       </div>
     </main>
   );

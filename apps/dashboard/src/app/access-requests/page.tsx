@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { listAccessRequests } from '@support-agent/db';
 import { requirePlatformAdmin } from '../../lib/auth.ts';
+import { signOutAction } from '../(app)/actions.ts';
 import { ReviewControls } from './review-controls.tsx';
 import { PRODUCT_NAME } from '../../lib/product.ts';
 
@@ -31,9 +32,16 @@ export default async function AccessRequestsPage({
           </Link>
           <h1 className="text-xl font-bold">Access requests</h1>
         </div>
-        <Link href="/" className="text-sm text-muted hover:text-fg">
-          Back to app
-        </Link>
+        <div className="flex items-center gap-4">
+          <Link href="/" className="text-sm text-muted hover:text-fg">
+            Back to app
+          </Link>
+          <form action={signOutAction}>
+            <button type="submit" className="text-sm text-muted hover:text-fg">
+              Sign out
+            </button>
+          </form>
+        </div>
       </header>
 
       <nav className="mb-4 flex gap-2 text-sm">
