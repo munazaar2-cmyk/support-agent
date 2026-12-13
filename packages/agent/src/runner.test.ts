@@ -41,6 +41,7 @@ function makeTicket(body = 'Please help with my subscription.'): AgentTicket {
     subject: 'Subscription question',
     tag: 'none',
     customerMessages: [body],
+    accessLevel: 'full',
   };
 }
 

@@ -18,6 +18,7 @@ import { z } from 'zod';
 import {
   AgentMessageSchema,
   AgentPartSchema,
+  MODEL_TOOL_NAMES,
   ModelResponseSchema,
   type AgentMessage,
   type AgentPart,
@@ -58,6 +59,19 @@ const ProposalOutputSchema = z.object({
 
 const DEFAULT_MAX_STEPS = 8;
 const DEFAULT_MAX_TOKENS = 12000;
+
+// Account tools always fail for anonymous visitors (identity_unverified), so
+// offering them just burns a model round-trip. Hide them from the model;
+// invokeTool still enforces access regardless.
+const ACCOUNT_TOOL_NAMES = new Set(['get_account_status', 'propose_action']);
+
+function visibleToolNames(accessLevel: AgentTicket['accessLevel']): string[] {
+  if (accessLevel !== 'anonymous') {
+    return MODEL_TOOL_NAMES;
+  }
+  return MODEL_TOOL_NAMES.filter(name => !ACCOUNT_TOOL_NAMES.has(name));
+}
+
 const DEFAULT_CONFIDENCE_THRESHOLD = 0.65;
 
 // Tool failures that are expected domain outcomes rather than system errors.
@@ -426,6 +440,7 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
       response = ModelResponseSchema.parse(await options.modelClient.generate({
         messages,
         allowTools: !repairOnly,
+        toolNames: visibleToolNames(ticket.accessLevel),
       }));
     } catch (error: unknown) {
       if (error instanceof RetriesExhaustedError) {

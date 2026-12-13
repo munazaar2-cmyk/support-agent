@@ -9,7 +9,12 @@ const TicketRunRowSchema = z.object({
   customer_ref: z.string().min(1),
   tenant_name: z.string().min(1),
   tag: TicketTagSchema,
+  channel: z.enum(['widget', 'email', 'api', 'dashboard']),
+  identity_verified: z.boolean(),
+  email_matched: z.boolean(),
 });
+
+export type TicketAccessLevel = 'full' | 'email_matched' | 'anonymous';
 
 export interface AgentTicket {
   id: string;
@@ -19,6 +24,7 @@ export interface AgentTicket {
   subject: string;
   tag: z.infer<typeof TicketTagSchema>;
   customerMessages: string[];
+  accessLevel: TicketAccessLevel;
 }
 
 export interface StoredAgentRun {
@@ -68,7 +74,8 @@ export async function loadAgentTicket(ticketId: string): Promise<AgentTicket | n
   return withTenant(tenantId, async client => {
     const ticketResult = await client.query(
       `SELECT ticket.id, ticket.tenant_id, left(ticket.subject, 1000) AS subject,
-              ticket.customer_ref, tenant.name AS tenant_name, ticket.tag
+              ticket.customer_ref, tenant.name AS tenant_name, ticket.tag,
+              ticket.channel, ticket.identity_verified, ticket.email_matched
        FROM app.tickets AS ticket
        JOIN app.tenants AS tenant ON tenant.id = ticket.tenant_id
        WHERE ticket.id = $1`,
@@ -89,6 +96,14 @@ export async function loadAgentTicket(ticketId: string): Promise<AgentTicket | n
       .parse(messageResult.rows)
       .reverse()
       .map(row => row.body);
+    const accessLevel: TicketAccessLevel =
+      ticket.identity_verified ||
+      ticket.channel === 'api' ||
+      ticket.channel === 'dashboard'
+        ? 'full'
+        : ticket.channel === 'email' && ticket.email_matched
+          ? 'email_matched'
+          : 'anonymous';
     return {
       id: ticket.id,
       tenantId: ticket.tenant_id,
@@ -97,6 +112,7 @@ export async function loadAgentTicket(ticketId: string): Promise<AgentTicket | n
       subject: ticket.subject,
       tag: ticket.tag,
       customerMessages,
+      accessLevel,
     };
   });
 }

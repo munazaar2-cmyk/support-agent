@@ -133,6 +133,7 @@ describe('production account provider', () => {
       subject: 's',
       tag: 'none',
       customerMessages: [],
+      accessLevel: 'full',
     });
     await expect(provider.getAccount('definitely-unknown')).rejects.toBeInstanceOf(
       AccountNotFoundError,

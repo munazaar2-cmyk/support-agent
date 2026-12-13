@@ -63,6 +63,7 @@ export {
   recordAgentToolCall,
   completeAgentRun,
   type AgentTicket,
+  type TicketAccessLevel,
   type StoredAgentRun,
   type AgentToolCallRecord,
   type AgentRunCompletion,
