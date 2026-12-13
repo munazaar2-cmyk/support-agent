@@ -229,6 +229,7 @@ export {
   listDocuments,
   listPolicies,
   listRunToolCalls,
+  countTicketsByStatus,
   listTickets,
   PolicySummarySchema,
   RunSummarySchema,
@@ -255,6 +256,7 @@ export {
   type TicketDetail,
   type TicketListItem,
   type TicketListFilter,
+  type TicketStatusCounts,
   type TicketMessage,
   type ToolCallRecord,
 } from './dashboard-reads.ts';

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`rounded-lg border border-line bg-card p-4 ${className}`}>{children}</div>
+    <div className={`rounded-xl border border-line bg-card p-4 shadow-sm ${className}`}>{children}</div>
   );
 }
 

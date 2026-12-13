@@ -127,6 +127,36 @@ export async function listTickets(
   });
 }
 
+export const TicketStatusCountsSchema = z.object({
+  open: z.number().int().nonnegative(),
+  waiting_approval: z.number().int().nonnegative(),
+  answered: z.number().int().nonnegative(),
+  resolved: z.number().int().nonnegative(),
+  handed_off: z.number().int().nonnegative(),
+});
+export type TicketStatusCounts = z.infer<typeof TicketStatusCountsSchema>;
+
+export async function countTicketsByStatus(tenantId: string): Promise<TicketStatusCounts> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  return withTenant(validTenant, async client => {
+    const result = await client.query<{ status: string; n: number }>(
+      `SELECT status, count(*)::int AS n FROM app.tickets WHERE tenant_id = $1 GROUP BY status`,
+      [validTenant],
+    );
+    const counts: Record<string, number> = {};
+    for (const row of result.rows) {
+      counts[row.status] = row.n;
+    }
+    return TicketStatusCountsSchema.parse({
+      open: counts.open ?? 0,
+      waiting_approval: counts.waiting_approval ?? 0,
+      answered: counts.answered ?? 0,
+      resolved: counts.resolved ?? 0,
+      handed_off: counts.handed_off ?? 0,
+    });
+  });
+}
+
 export const TicketMessageSchema = z.object({
   id: z.string().uuid(),
   role: z.enum(['customer', 'agent', 'human']),

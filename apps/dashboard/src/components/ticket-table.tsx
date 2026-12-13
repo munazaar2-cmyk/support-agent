@@ -5,7 +5,7 @@ import { formatDateTime } from '../lib/format.ts';
 
 export function TicketTable({ items }: { items: TicketListItem[] }) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-line">
+    <div className="overflow-x-auto rounded-xl border border-line bg-card shadow-sm">
       <table className="w-full text-sm">
         <thead className="bg-card text-left text-xs text-muted">
           <tr>

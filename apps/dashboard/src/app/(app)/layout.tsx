@@ -2,10 +2,13 @@ import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { isPlatformAdmin, pendingAccessRequestCount } from '@support-agent/db';
 import { requireSession } from '../../lib/auth.ts';
+import { PRODUCT_NAME } from '../../lib/product.ts';
 import { signOutAction, switchTenantAction } from './actions.ts';
 import { permissionsForRole, type Permission } from '@support-agent/core';
+import { NavLinks } from '../../components/nav-links.tsx';
 
 const NAV: { href: string; label: string; permission: Permission }[] = [
+  { href: '/overview', label: 'Overview', permission: 'tickets.read' },
   { href: '/approvals', label: 'Approvals', permission: 'approvals.read' },
   { href: '/tickets', label: 'Tickets', permission: 'tickets.read' },
   { href: '/policy', label: 'Policy', permission: 'policy.read' },
@@ -27,14 +30,26 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const pendingCount = platformAdmin
     ? await pendingAccessRequestCount(ctx.user.id)
     : 0;
+  const items = NAV.filter(item => perms.has(item.permission)).map(({ href, label }) => ({
+    href,
+    label,
+  }));
 
   return (
     <div className="flex min-h-screen">
-      <aside className="flex w-52 shrink-0 flex-col border-r border-line bg-card">
-        <div className="border-b border-line p-4">
-          <div className="text-sm font-semibold">Support Agent</div>
+      <aside className="flex w-56 shrink-0 flex-col border-r border-line bg-card">
+        <div className="border-b border-line px-4 py-4">
+          <Link href="/overview" className="flex items-center gap-2.5">
+            <span
+              aria-hidden
+              className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-sm font-bold text-accent-fg"
+            >
+              Q
+            </span>
+            <span className="text-[15px] font-semibold tracking-tight">{PRODUCT_NAME}</span>
+          </Link>
           {ctx.memberships.length > 1 ? (
-            <form action={switchTenantAction} className="mt-2">
+            <form action={switchTenantAction} className="mt-3">
               <label htmlFor="tenant-switch" className="sr-only">
                 Workspace
               </label>
@@ -43,7 +58,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                   id="tenant-switch"
                   name="tenantId"
                   defaultValue={currentTenant}
-                  className="w-full rounded border border-line bg-bg px-2 py-1 text-xs"
+                  className="w-full rounded-md border border-line bg-bg px-2 py-1.5 text-xs"
                 >
                   {ctx.memberships.map(m => (
                     <option key={m.tenantId} value={m.tenantId}>
@@ -53,42 +68,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 </select>
                 <button
                   type="submit"
-                  className="rounded border border-line px-2 py-1 text-xs hover:bg-bg"
+                  className="rounded-md border border-line px-2 py-1.5 text-xs hover:bg-bg"
                 >
                   Switch
                 </button>
               </div>
             </form>
           ) : (
-            <div className="mt-1 text-xs text-muted">
+            <div className="mt-2 text-xs text-muted">
               {ctx.tenantId.slice(0, 8)}… · {ctx.role}
             </div>
           )}
         </div>
-        <nav className="flex-1 space-y-1 p-2" aria-label="Main">
-          {NAV.filter(item => perms.has(item.permission)).map(item => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="block rounded px-3 py-2 text-sm text-fg hover:bg-bg"
-            >
-              {item.label}
-            </Link>
-          ))}
-          {platformAdmin ? (
-            <Link
-              href="/access-requests"
-              className="flex items-center justify-between rounded px-3 py-2 text-sm text-fg hover:bg-bg"
-            >
-              Access requests
-              {pendingCount > 0 ? (
-                <span className="rounded-full bg-accent px-2 py-0.5 text-xs text-accent-fg">
-                  {pendingCount}
-                </span>
-              ) : null}
-            </Link>
-          ) : null}
-        </nav>
+        <NavLinks items={items} platformAdmin={platformAdmin} pendingCount={pendingCount} />
         <div className="border-t border-line p-3">
           <div className="truncate text-xs text-muted">{ctx.user.email}</div>
           <form action={signOutAction} className="mt-2">
@@ -98,7 +90,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </form>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 p-6">{children}</main>
+      <main className="min-w-0 flex-1 p-6 lg:p-8">{children}</main>
     </div>
   );
 }
