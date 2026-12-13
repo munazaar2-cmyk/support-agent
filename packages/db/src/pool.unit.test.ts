@@ -9,6 +9,10 @@ const mocks = vi.hoisted(() => ({
   release: vi.fn(),
   end: vi.fn(),
   poolOptions: [] as Array<{ connectionString: string; ssl: unknown }>,
+  poolInstances: [] as Array<{
+    listeners: Map<string, Array<(error: unknown) => void>>;
+    emit(event: string, error: unknown): void;
+  }>,
 }));
 
 vi.mock('@support-agent/core', async importOriginal => {
@@ -22,8 +26,23 @@ vi.mock('@support-agent/core', async importOriginal => {
 
 vi.mock('pg', () => ({
   Pool: class {
+    listeners = new Map<string, Array<(error: unknown) => void>>();
+
     constructor(options: { connectionString: string; ssl: unknown }) {
       mocks.poolOptions.push(options);
+      mocks.poolInstances.push(this);
+    }
+
+    on(event: string, listener: (error: unknown) => void) {
+      const list = this.listeners.get(event) ?? [];
+      list.push(listener);
+      this.listeners.set(event, list);
+    }
+
+    emit(event: string, error: unknown) {
+      for (const listener of this.listeners.get(event) ?? []) {
+        listener(error);
+      }
     }
 
     connect() {
@@ -47,6 +66,7 @@ beforeEach(async () => {
   mocks.release.mockReset();
   mocks.end.mockReset();
   mocks.poolOptions.length = 0;
+  mocks.poolInstances.length = 0;
   mocks.connect.mockResolvedValue({ query: mocks.query, release: mocks.release });
   mocks.query.mockResolvedValue({ rowCount: 1 });
   mocks.end.mockResolvedValue(undefined);
@@ -93,6 +113,24 @@ describe('database pool configuration', () => {
 
     expect(mocks.poolOptions[0]?.connectionString).toBe(testDatabaseUrl);
     expect(mocks.poolOptions[0]?.ssl).toBe(false);
+  });
+
+  it('logs idle client errors instead of letting them crash the process', async () => {
+    mocks.loadEnv.mockReturnValue({
+      NODE_ENV: 'development',
+      DATABASE_URL: 'postgresql://db.example.invalid:5432/app',
+    });
+
+    await checkConnection();
+
+    const pool = mocks.poolInstances[0];
+    expect(pool?.listeners.get('error')).toHaveLength(1);
+    const error = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+    expect(() => pool?.emit('error', error)).not.toThrow();
+    expect(mocks.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'ECONNRESET' }),
+      'Idle database connection error',
+    );
   });
 });
 

@@ -118,6 +118,10 @@ async function main(): Promise<void> {
   const worker = startWorker({
     workerId,
     concurrency: Number.isFinite(concurrency) && concurrency > 0 ? concurrency : 2,
+    pollIntervalMs: (() => {
+      const parsed = Number(process.env.WORKER_POLL_INTERVAL_MS ?? '1000');
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : 1000;
+    })(),
     claimNextJob,
     finishJob,
     requeueJob,

@@ -73,10 +73,17 @@ function getPool(): PoolState {
       ? // TODO: Pin Supabase's CA certificate when available.
         { rejectUnauthorized: false }
       : false;
-    _pool = {
-      instance: new Pool({ connectionString, ssl }),
-      connectionString,
-    };
+    const pool = new Pool({ connectionString, ssl, keepAlive: true });
+    // Idle clients can be reset by the server (e.g. Supabase pooler); pg emits
+    // 'error' on the pool for those. Without a listener it crashes the process.
+    pool.on('error', (error: unknown) => {
+      const message = error instanceof Error ? error.message : 'Unknown database error';
+      logger.warn(
+        { code: pgErrorCode(error), message: redactConnectionDetails(message, connectionString) },
+        'Idle database connection error'
+      );
+    });
+    _pool = { instance: pool, connectionString };
   }
   return _pool;
 }

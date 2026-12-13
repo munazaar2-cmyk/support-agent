@@ -34,7 +34,7 @@ export interface WidgetOptions {
   unschedule?: (handle: ReturnType<typeof setTimeout>) => void;
 }
 
-const FAST_POLL_MS = 4_000;
+const FAST_POLL_MS = 2_000;
 const SLOW_POLL_MS = 15_000;
 const IDLE_AFTER_MS = 2 * 60 * 1000;
 const CLOSED_STOP_MS = 10 * 60 * 1000;
