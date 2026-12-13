@@ -60,6 +60,19 @@ const DEFAULT_MAX_STEPS = 8;
 const DEFAULT_MAX_TOKENS = 12000;
 const DEFAULT_CONFIDENCE_THRESHOLD = 0.65;
 
+// Tool failures that are expected domain outcomes rather than system errors.
+// The failure is returned to the model as the function response so it can
+// continue (e.g. an anonymous widget visitor has no account to look up, or a
+// referenced record does not exist). Anything else still ends the run as
+// tool_error.
+const EXPECTED_TOOL_ERROR_CODES = new Set([
+  'identity_unverified',
+  'account_not_found',
+  'ticket_not_found',
+  'action_not_found',
+  'invalid_input',
+]);
+
 const HANDOFF_INDICATORS =
   /\b(?:legal action|lawsuit|sue|attorney|lawyer|chargeback|fraud|abus(?:e|ive)|threat(?:s|en(?:ed|ing)?)?)\b/i;
 const HIGH_VALUE_REQUEST =
@@ -515,12 +528,22 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
             };
             return handoff('model_unavailable');
           }
-          return handoff('tool_error');
+          // Expected domain errors (e.g. identity_unverified for an anonymous
+          // widget visitor, account_not_found, invalid_input) are data the
+          // model can react to — hand the failure back as the function
+          // response and let it continue. Only unexpected/internal failures
+          // end the run as tool_error.
+          const failureCode = result.status === 'failure' ? result.error.code : 'internal_error';
+          if (!EXPECTED_TOOL_ERROR_CODES.has(failureCode)) {
+            return handoff('tool_error');
+          }
         }
         evidence.push(...callCitations);
         noConfidentMatch ||= callHasNoMatch;
         if (isProposal) {
-          const proposal = ProposalOutputSchema.safeParse(output.data);
+          const proposal = ProposalOutputSchema.safeParse(
+            output.status === 'success' ? output.data : undefined,
+          );
           if (!proposal.success || proposal.data.verification !== 'approved') {
             return handoff('policy_rejected_or_requires_review');
           }

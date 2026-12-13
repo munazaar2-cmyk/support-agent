@@ -416,6 +416,47 @@ describe('runAgent', () => {
     expect(harness.invocations[0]?.input).toEqual({ ticketId });
   });
 
+  it('continues past expected tool errors like identity_unverified', async () => {
+    const harness = makeHarness(
+      makeTicket('hello'),
+      [
+        callResponse('get_account_status', { ticketId }),
+        textResponse(decision('needs_clarification')),
+      ],
+      async call =>
+        call.name === 'get_account_status'
+          ? {
+              status: 'failure',
+              error: {
+                code: 'identity_unverified',
+                message: 'Account details require a verified customer identity.',
+              },
+            }
+          : { status: 'failure', error: { code: 'unexpected', message: 'Unexpected tool call.' } },
+    );
+    const result = await harness.run;
+    expect(result.status).toBe('completed');
+    expect(result.decision.kind).toBe('needs_clarification');
+    expect(harness.store.toolCalls[0]).toMatchObject({
+      tool: 'get_account_status',
+      status: 'failure',
+    });
+  });
+
+  it('still hands off on unexpected tool errors', async () => {
+    const harness = makeHarness(
+      makeTicket('hello'),
+      [callResponse('search_docs', { query: 'hello' })],
+      async () => ({
+        status: 'failure',
+        error: { code: 'internal_error', message: 'Tool execution failed.' },
+      }),
+    );
+    const result = await harness.run;
+    expect(result.status).toBe('handed_off');
+    expect(result.decision.reason).toBe('tool_error');
+  });
+
   it('requires a confident document match and cites it for how-to answers', async () => {
     const harness = makeHarness(
       makeTicket('How do I change my plan?'),
