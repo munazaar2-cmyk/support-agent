@@ -141,11 +141,12 @@ actor is always refused by the tool itself.
   DEFINER, `EXECUTE` to `app_user` only): SKIP LOCKED, one active
   `run_ticket` per ticket (partial unique index), max 3 running jobs per
   tenant (fairness), 5-minute stale-lock reclaim, `run_after` honoured.
-- `app.outbound_messages` stores customer-facing replies; `pending_approval`
-  rows are never sent. Auto-send requires tenant opt-in
-  (`auto_send_answers`), confidence ≥ 0.8 and at least one citation; a
-  pending account action plus completion-claim wording forces the fixed
-  holding reply instead.
+- `app.outbound_messages` stores customer-facing replies. Customer-facing
+  text (answers, clarifying questions, the fixed holding reply, and the
+  handoff acknowledgement) always sends without approval; only account
+  ACTIONS wait for approval per the per-action autonomy setting. A pending
+  account action plus completion-claim wording forces the fixed holding
+  reply instead (defence in depth).
 - Email sends go through Postmark with a custom RFC `Message-ID`
   (`<ticket-<id>-<outbound-id>@<reply_to_domain>>`) plus `In-Reply-To` /
   `References` so customer replies thread back onto the same ticket.

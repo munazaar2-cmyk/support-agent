@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import express, { type Request, type Response, type Router } from 'express';
+import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import {
   appendMessage,
   createTicket,
@@ -138,10 +138,20 @@ async function resolveTicket(
   });
 }
 
+// Express 4 does not catch async handler rejections — forward them to the
+// error middleware so a failure returns 500 instead of crashing/hanging.
+function ah(
+  fn: (req: Request, res: Response) => Promise<void>,
+): (req: Request, res: Response, next: NextFunction) => void {
+  return (req, res, next) => {
+    fn(req, res).catch(next);
+  };
+}
+
 export function createInboundEmailRouter(deps: InboundEmailDeps): Router {
   const router = express.Router();
 
-  router.post('/:token', express.json({ limit: '2mb' }), async (req: Request, res: Response) => {
+  router.post('/:token', express.json({ limit: '2mb' }), ah(async (req: Request, res: Response) => {
     const token = req.params.token;
     if (typeof token !== 'string' || token.length === 0) {
       apiError(res, 404, 'not_found', 'Unknown inbound address.');
@@ -204,10 +214,14 @@ export function createInboundEmailRouter(deps: InboundEmailDeps): Router {
           attachments: email.attachments,
         },
       });
-    } catch {
-      // Unique violation on external_message_id means a concurrent duplicate.
-      res.json({ ok: true, duplicate: true });
-      return;
+    } catch (error) {
+      // Only a unique violation on external_message_id means a concurrent
+      // duplicate; anything else is a real failure and must surface.
+      if ((error as { code?: string }).code === '23505') {
+        res.json({ ok: true, duplicate: true });
+        return;
+      }
+      throw error;
     }
     // Draft workspaces do not run the agent: the email is still ticketed for
     // a human with an internal note explaining why nothing was sent back.
@@ -221,7 +235,7 @@ export function createInboundEmailRouter(deps: InboundEmailDeps): Router {
       await deps.enqueueRun(channel.tenantId, ticket.id);
     }
     res.json({ ok: true, ticketId: ticket.id });
-  });
+  }));
 
   return router;
 }

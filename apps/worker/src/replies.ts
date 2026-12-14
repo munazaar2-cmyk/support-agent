@@ -159,6 +159,9 @@ export async function handleAgentRunResult(
         ? 'A teammate will follow up.'
         : HANDOFF_ACK_REPLY;
       await queueCustomerReply(store, input, ticket, config, body, true);
+      // queueCustomerReply marks the ticket 'answered'; a handed-off ticket
+      // must keep its handoff state.
+      await store.setTicketStatus(input.tenantId, input.ticketId, 'handed_off');
     }
     return { outboundId: null, autoSent: false };
   }

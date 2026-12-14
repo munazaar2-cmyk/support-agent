@@ -74,14 +74,21 @@ function getPool(): PoolState {
         { rejectUnauthorized: false }
       : false;
     const pool = new Pool({ connectionString, ssl, keepAlive: true });
-    // Idle clients can be reset by the server (e.g. Supabase pooler); pg emits
-    // 'error' on the pool for those. Without a listener it crashes the process.
-    pool.on('error', (error: unknown) => {
+    const logIdleError = (error: unknown) => {
       const message = error instanceof Error ? error.message : 'Unknown database error';
       logger.warn(
         { code: pgErrorCode(error), message: redactConnectionDetails(message, connectionString) },
-        'Idle database connection error'
+        'Database connection error'
       );
+    };
+    // Idle clients can be reset by the server (e.g. Supabase pooler); pg emits
+    // 'error' on the pool for those. Without a listener it crashes the process.
+    pool.on('error', logIdleError);
+    // Checked-out clients can also emit 'error' on socket failure (ECONNABORTED,
+    // DNS blips). In-flight queries still reject normally; the listener only
+    // prevents the unhandled 'error' event from killing the process.
+    pool.on('connect', client => {
+      client.on('error', logIdleError);
     });
     _pool = { instance: pool, connectionString };
   }

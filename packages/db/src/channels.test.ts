@@ -481,6 +481,39 @@ describe('outbound messages', () => {
     expect(await listSentOutboundForTicket(tenantB, ticket.id)).toEqual([]);
   });
 
+  it('paginates sent outbound messages by a stable cursor', async () => {
+    const ticket = await createTicket({
+      tenantId: tenantA,
+      channel: 'widget',
+      customerRef: 'anon:cursor-test',
+      customerEmail: 'anon-cursor-test@widget.invalid',
+      subject: 'Cursor test',
+      externalThreadId: 'cursor-test-session',
+    });
+    const sentIds: string[] = [];
+    for (const body of ['first', 'second', 'third']) {
+      const outbound = await createOutboundMessage({
+        tenantId: tenantA,
+        ticketId: ticket.id,
+        channel: 'widget',
+        body,
+        status: 'approved',
+      });
+      await markOutboundSent(tenantA, outbound.id, null);
+      sentIds.push(outbound.id);
+    }
+
+    const all = await listSentOutboundForTicket(tenantA, ticket.id);
+    expect(all.map(m => m.body)).toEqual(['first', 'second', 'third']);
+
+    // `after` must resume strictly after that message regardless of UUID order.
+    const rest = await listSentOutboundForTicket(tenantA, ticket.id, sentIds[0]!);
+    expect(rest.map(m => m.body)).toEqual(['second', 'third']);
+    const tail = await listSentOutboundForTicket(tenantA, ticket.id, sentIds[1]!);
+    expect(tail.map(m => m.body)).toEqual(['third']);
+    expect(await listSentOutboundForTicket(tenantA, ticket.id, sentIds[2]!)).toEqual([]);
+  });
+
   it('markOutboundFailed records the error', async () => {
     const ticket = await createTicket({
       tenantId: tenantA,

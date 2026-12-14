@@ -50,6 +50,7 @@ interface Harness {
 function buildApp(options: {
   resolved?: ResolvedInboundChannel | null;
   appendThrows?: boolean;
+  appendThrowsGeneric?: boolean;
   launch?: 'draft' | 'live';
 } = {}): Harness {
   const resolved = options.resolved === undefined ? channel() : options.resolved;
@@ -89,7 +90,10 @@ function buildApp(options: {
     }),
     appendMessage: vi.fn(async input => {
       if (options.appendThrows) {
-        throw new Error('duplicate key');
+        throw Object.assign(new Error('duplicate key'), { code: '23505' });
+      }
+      if (options.appendThrowsGeneric) {
+        throw new Error('connection reset');
       }
       appended.push(input as unknown as Record<string, unknown>);
       existingMessages.add(input.externalMessageId);
@@ -212,6 +216,16 @@ describe('POST /v1/inbound/email/:token', () => {
       .send(postmarkPayload());
     expect(res.status).toBe(200);
     expect(res.body.duplicate).toBe(true);
+  });
+
+  it('does not mask non-duplicate append failures as duplicates', async () => {
+    const { app } = buildApp({ appendThrowsGeneric: true });
+    const res = await request(app)
+      .post(`/v1/inbound/email/${TOKEN}`)
+      .set('X-Inbound-Secret', SECRET)
+      .send(postmarkPayload());
+    expect(res.status).toBe(500);
+    expect(res.body.duplicate).toBeUndefined();
   });
 
   it('threads a reply onto the ticket embedded in our Message-ID', async () => {

@@ -863,11 +863,15 @@ export async function listSentOutboundForTicket(
 ): Promise<SentOutboundMessage[]> {
   const validTenant = TenantIdSchema.parse(tenantId);
   return withTenant(validTenant, async client => {
+    // Cursor is (created_at, id) of the `after` message — ids are random
+    // UUIDs, so comparing them directly would skip or repeat messages.
     const result = await client.query<{ id: string; body: string; created_at: Date }>(
-      `SELECT id, body, created_at FROM app.outbound_messages
-       WHERE tenant_id = $1 AND ticket_id = $2 AND status = 'sent'
-         AND ($3::uuid IS NULL OR id > $3)
-       ORDER BY created_at ASC LIMIT 50`,
+      `SELECT o.id, o.body, o.created_at FROM app.outbound_messages o
+       WHERE o.tenant_id = $1 AND o.ticket_id = $2 AND o.status = 'sent'
+         AND ($3::uuid IS NULL OR (o.created_at, o.id) > (
+           SELECT p.created_at, p.id FROM app.outbound_messages p
+           WHERE p.id = $3 AND p.tenant_id = $1 AND p.ticket_id = $2))
+       ORDER BY o.created_at ASC, o.id ASC LIMIT 50`,
       [validTenant, ticketId, afterId ?? null],
     );
     return result.rows.map(row => ({

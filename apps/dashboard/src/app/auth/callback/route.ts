@@ -9,7 +9,10 @@ export async function GET(request: Request) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      return NextResponse.redirect(`${origin}${next.startsWith('/') ? next : '/'}`);
+      // Only same-origin absolute paths — '//host' is a protocol-relative
+      // URL and would be an open redirect.
+      const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+      return NextResponse.redirect(`${origin}${safeNext}`);
     }
   }
   return NextResponse.redirect(`${origin}/login?error=auth_callback_failed`);

@@ -129,8 +129,22 @@ describe('database pool configuration', () => {
     expect(() => pool?.emit('error', error)).not.toThrow();
     expect(mocks.warn).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'ECONNRESET' }),
-      'Idle database connection error',
+      'Database connection error',
     );
+
+    // Checked-out clients get the same protection via the pool 'connect' event.
+    const clientListeners = new Map<string, Array<(e: unknown) => void>>();
+    const client = {
+      on: (event: string, fn: (e: unknown) => void) => {
+        clientListeners.set(event, [...(clientListeners.get(event) ?? []), fn]);
+      },
+      emit: (event: string, e: unknown) => {
+        for (const fn of clientListeners.get(event) ?? []) fn(e);
+      },
+    };
+    pool?.emit('connect', client);
+    expect(() => client.emit('error', error)).not.toThrow();
+    expect(mocks.warn).toHaveBeenCalledTimes(2);
   });
 });
 

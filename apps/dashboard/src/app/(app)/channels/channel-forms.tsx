@@ -147,8 +147,6 @@ function EmailCard({
     fromAddress: channel.fromAddress ?? '',
     replyToDomain: channel.replyToDomain ?? '',
     notifyEmail: channel.notifyEmail ?? '',
-    autoSendAnswers: channel.autoSendAnswers,
-    autoSendMinConfidence: String(channel.autoSendMinConfidence),
     handoffAcknowledgement: channel.handoffAcknowledgement,
     emailIdentityAllowsActions: channel.emailIdentityAllowsActions,
   });
@@ -169,8 +167,6 @@ function EmailCard({
         fromAddress: form.fromAddress.trim() === '' ? null : form.fromAddress.trim(),
         replyToDomain: form.replyToDomain.trim() === '' ? null : form.replyToDomain.trim(),
         notifyEmail: form.notifyEmail.trim() === '' ? null : form.notifyEmail.trim(),
-        autoSendAnswers: form.autoSendAnswers,
-        autoSendMinConfidence: Number(form.autoSendMinConfidence),
         handoffAcknowledgement: form.handoffAcknowledgement,
         emailIdentityAllowsActions: form.emailIdentityAllowsActions,
       }),
@@ -235,33 +231,10 @@ function EmailCard({
             </label>
           </div>
 
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={form.autoSendAnswers}
-              onChange={e => set({ autoSendAnswers: e.target.checked })}
-              className="mt-1"
-            />
-            <span>
-              Auto-send confident answers
-              <span className="block text-xs text-muted">
-                The agent sends its reply without approval when confidence is at or above the
-                threshold. Actions still always require approval unless autonomy says otherwise.
-              </span>
-            </span>
-          </label>
-          <label className="block text-xs">
-            Minimum confidence (0–1)
-            <input
-              type="number"
-              min={0}
-              max={1}
-              step={0.05}
-              value={form.autoSendMinConfidence}
-              onChange={e => set({ autoSendMinConfidence: e.target.value })}
-              className="mt-1 block w-28 rounded border border-line bg-bg px-2 py-1"
-            />
-          </label>
+          <p className="text-xs text-muted">
+            Answers, clarifying questions, and holding replies always send without approval.
+            Only account actions wait for approval, per the autonomy settings.
+          </p>
           <label className="flex items-start gap-2 text-sm">
             <input
               type="checkbox"

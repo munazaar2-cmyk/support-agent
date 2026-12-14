@@ -44,7 +44,8 @@ console.log('  Dashboard:    http://localhost:3000');
 console.log('  API health:   http://localhost:3333/health');
 console.log('');
 
-start('api', ['--filter', '@support-agent/api', 'dev']);
+// Non-watch tsx: `tsx watch` restarts can hit EADDRINUSE and kill the API.
+start('api', ['--filter', '@support-agent/api', 'exec', 'tsx', 'src/index.ts']);
 start('worker', ['--filter', '@support-agent/worker', 'worker']);
 
 const dashboardDir = resolve(root, 'apps/dashboard');

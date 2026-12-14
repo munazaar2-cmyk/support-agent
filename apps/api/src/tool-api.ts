@@ -1,4 +1,4 @@
-import express, { type ErrorRequestHandler, type Request, type Response, type Router } from 'express';
+import express, { type ErrorRequestHandler, type NextFunction, type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
 import {
   createLogger,
@@ -128,6 +128,15 @@ export function createV1Router(deps: V1Deps): Router {
   const rateLimiter = deps.rateLimiter ?? new RateLimiter();
   const now = deps.now ?? (() => Date.now());
 
+  // Express 4 does not catch async handler rejections — forward them to the
+  // error middleware so a failure returns 500 instead of crashing/hanging.
+  const ah = (
+    fn: (req: AuthedRequest, res: Response) => Promise<void>,
+  ): ((req: AuthedRequest, res: Response, next: NextFunction) => void) =>
+    (req, res, next) => {
+      fn(req, res).catch(next);
+    };
+
   router.use((req: AuthedRequest, res, next) => {
     authenticateRequest(deps, req, res)
       .then(ok => {
@@ -156,7 +165,7 @@ export function createV1Router(deps: V1Deps): Router {
     res.json({ tools });
   });
 
-  router.post('/tools/:name', json256kb, async (req: AuthedRequest, res) => {
+  router.post('/tools/:name', json256kb, ah(async (req: AuthedRequest, res) => {
     const auth = req.apiAuth as ApiKeyAuth;
     const name = req.params.name;
     if (typeof name !== 'string' || name.length === 0) {
@@ -208,9 +217,9 @@ export function createV1Router(deps: V1Deps): Router {
     }
     const mapped = toolHttpStatus(result);
     apiError(res, mapped.status, mapped.code, result.error.message);
-  });
+  }));
 
-  router.post(CUSTOMERS_UPSERT_PATH, json1mb, async (req: AuthedRequest, res) => {
+  router.post(CUSTOMERS_UPSERT_PATH, json1mb, ah(async (req: AuthedRequest, res) => {
     const auth = req.apiAuth as ApiKeyAuth;
     if (!auth.scopes.includes('customers.write')) {
       apiError(res, 403, 'forbidden_tool', 'This key lacks the customers.write scope.');
@@ -241,7 +250,7 @@ export function createV1Router(deps: V1Deps): Router {
       logger.error({ err: error }, 'customers upsert failed');
       apiError(res, 500, 'internal', 'Customer upsert failed.');
     }
-  });
+  }));
 
   router.use(jsonErrorHandler);
   return router;

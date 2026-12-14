@@ -21,14 +21,20 @@ const ReviewSchema = z.object({
 });
 
 async function dashboardOrigin(): Promise<string> {
+  const { dashboardEnv } = await import('../../lib/env.ts');
+  const configured = dashboardEnv().DASHBOARD_ORIGIN;
+  if (configured) {
+    return configured;
+  }
   const headerList = await headers();
   const host = headerList.get('x-forwarded-host') ?? headerList.get('host');
   const proto = headerList.get('x-forwarded-proto') ?? 'http';
-  if (host) {
-    return `${proto}://${host}`;
+  // Only a plain host[:port] may be used — anything else falls back so a
+  // spoofed header cannot inject a foreign origin into invite links.
+  if (host && /^[a-z0-9.-]+(:\d+)?$/i.test(host) && host.length <= 253) {
+    return `${proto === 'https' ? 'https' : 'http'}://${host}`;
   }
-  const { dashboardEnv } = await import('../../lib/env.ts');
-  return dashboardEnv().DASHBOARD_ORIGIN ?? 'http://localhost:3000';
+  return 'http://localhost:3000';
 }
 
 // TODO(email): plug an outbound email sender here. Until then the admin

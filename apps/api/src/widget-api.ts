@@ -1,4 +1,4 @@
-import express, { type Request, type Response, type Router } from 'express';
+import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
 import {
   appendMessage,
@@ -197,6 +197,16 @@ export function createWidgetRouter(deps: WidgetDeps): Router {
     apiError(res, status, code, message);
   }
 
+  // Express 4 does not catch async handler rejections — forward them to the
+  // error middleware so a failure returns 500 instead of crashing/hanging.
+  function ah(
+    fn: (req: WidgetRequest, res: Response) => Promise<void>,
+  ): (req: WidgetRequest, res: Response, next: NextFunction) => void {
+    return (req, res, next) => {
+      fn(req, res).catch(next);
+    };
+  }
+
   function corsFor(res: Response, req: Request, channel: ResolvedWidgetChannel): boolean {
     const origin = req.headers.origin;
     if (!originAllowed(origin, channel.allowedOrigins) || typeof origin !== 'string') {
@@ -248,7 +258,7 @@ export function createWidgetRouter(deps: WidgetDeps): Router {
 
   // CORS preflight carries no body or auth headers, so the widget passes its
   // public key as a ?key= query parameter on every call, including OPTIONS.
-  router.options('/*', async (req: WidgetRequest, res) => {
+  router.options('/*', ah(async (req: WidgetRequest, res) => {
     const key = req.query.key;
     const channel = await channelForPublicKey(res, typeof key === 'string' ? key : undefined);
     if (!channel) {
@@ -261,9 +271,9 @@ export function createWidgetRouter(deps: WidgetDeps): Router {
     }
     setCorsHeaders(res, origin);
     res.status(204).end();
-  });
+  }));
 
-  router.post('/sessions', express.json({ limit: '16kb' }), async (req: WidgetRequest, res) => {
+  router.post('/sessions', express.json({ limit: '16kb' }), ah(async (req: WidgetRequest, res) => {
     const parsed = SessionRequestSchema.safeParse(req.body);
     if (!parsed.success) {
       widgetError(res, 400, 'invalid_input', 'Body must be { publicKey, sessionId, identityToken? }.');
@@ -311,9 +321,9 @@ export function createWidgetRouter(deps: WidgetDeps): Router {
       expiresAt: session.expiresAt,
       verified,
     });
-  });
+  }));
 
-  router.post('/messages', express.json({ limit: '64kb' }), async (req: WidgetRequest, res) => {
+  router.post('/messages', express.json({ limit: '64kb' }), ah(async (req: WidgetRequest, res) => {
     const claims = await requireSession(req, res);
     if (!claims) {
       return;
@@ -345,19 +355,31 @@ export function createWidgetRouter(deps: WidgetDeps): Router {
 
     let ticket = await deps.findTicket(tenantId, claims.sessionId);
     if (!ticket) {
-      ticket = await deps.createTicket({
-        tenantId,
-        channel: 'widget',
-        customerRef: claims.verified && claims.customerRef
-          ? claims.customerRef
-          : `anon:${claims.sessionId}`,
-        customerEmail: claims.verified && claims.email
-          ? claims.email
-          : `anon-${claims.sessionId}@widget.invalid`,
-        subject: text.slice(0, 120),
-        externalThreadId: claims.sessionId,
-        identityVerified: claims.verified,
-      });
+      try {
+        ticket = await deps.createTicket({
+          tenantId,
+          channel: 'widget',
+          customerRef: claims.verified && claims.customerRef
+            ? claims.customerRef
+            : `anon:${claims.sessionId}`,
+          customerEmail: claims.verified && claims.email
+            ? claims.email
+            : `anon-${claims.sessionId}@widget.invalid`,
+          subject: text.slice(0, 120),
+          externalThreadId: claims.sessionId,
+          identityVerified: claims.verified,
+        });
+      } catch (error) {
+        // A concurrent first message can win the unique
+        // (tenant, channel, external_thread_id) race — reuse its ticket.
+        if ((error as { code?: string }).code !== '23505') {
+          throw error;
+        }
+        ticket = await deps.findTicket(tenantId, claims.sessionId);
+        if (!ticket) {
+          throw error;
+        }
+      }
     }
     await deps.appendMessage({
       tenantId,
@@ -382,9 +404,9 @@ export function createWidgetRouter(deps: WidgetDeps): Router {
       await deps.enqueueRun(tenantId, ticket.id);
     }
     res.json({ ok: true, ticketId: ticket.id });
-  });
+  }));
 
-  router.get('/messages', async (req: WidgetRequest, res) => {
+  router.get('/messages', ah(async (req: WidgetRequest, res) => {
     const claims = await requireSession(req, res);
     if (!claims) {
       return;
@@ -409,7 +431,7 @@ export function createWidgetRouter(deps: WidgetDeps): Router {
         ? 'thinking'
         : 'idle';
     res.json({ messages, state: widgetState });
-  });
+  }));
 
   return router;
 }
