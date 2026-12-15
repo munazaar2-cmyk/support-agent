@@ -16,12 +16,13 @@ export default async function DocsPage() {
         subtitle="The knowledge base the agent searches before answering."
       />
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+        <div className="min-w-0 lg:col-span-2">
           <Card>
             <h2 className="mb-3 text-sm font-semibold">Documents</h2>
             {documents.length === 0 ? (
               <EmptyState>No documents ingested yet.</EmptyState>
             ) : (
+              <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs text-muted">
@@ -50,10 +51,11 @@ export default async function DocsPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </Card>
         </div>
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {canManage ? <DocsForms /> : null}
         </div>
       </div>

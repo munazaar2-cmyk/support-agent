@@ -33,7 +33,7 @@ export default async function TicketDetailPage({
         subtitle={`${detail.ticket.customerDisplayName ?? detail.ticket.customerEmail} · ${detail.ticket.channel} · opened ${formatDateTime(detail.ticket.createdAt)}`}
       />
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           <Card>
             <h2 className="mb-3 text-sm font-semibold">Conversation</h2>
             {detail.messages.length === 0 ? (
@@ -70,7 +70,7 @@ export default async function TicketDetailPage({
           </Card>
         </div>
 
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <Card>
             <h2 className="mb-2 text-sm font-semibold">Ticket</h2>
             <dl className="space-y-1 text-sm">

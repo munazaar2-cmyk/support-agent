@@ -5,7 +5,7 @@ import { requireSession } from '../../lib/auth.ts';
 import { PRODUCT_NAME } from '../../lib/product.ts';
 import { signOutAction, switchTenantAction } from './actions.ts';
 import { permissionsForRole, type Permission } from '@support-agent/core';
-import { NavLinks } from '../../components/nav-links.tsx';
+import { MobileNav, NavLinks } from '../../components/nav-links.tsx';
 
 const NAV: { href: string; label: string; permission: Permission }[] = [
   { href: '/overview', label: 'Overview', permission: 'tickets.read' },
@@ -37,7 +37,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex min-h-screen">
-      <aside className="flex w-56 shrink-0 flex-col border-r border-line bg-card">
+      <aside className="hidden w-56 shrink-0 flex-col border-r border-line bg-card lg:flex">
         <div className="border-b border-line px-4 py-4">
           <Link href="/overview" className="flex items-center gap-2.5">
             <span
@@ -90,7 +90,24 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </form>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 p-6 lg:p-8">{children}</main>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <MobileNav
+          items={items}
+          platformAdmin={platformAdmin}
+          pendingCount={pendingCount}
+          footer={
+            <div className="mt-2 border-t border-line px-3 pt-3">
+              <div className="truncate text-xs text-muted">{ctx.user.email}</div>
+              <form action={signOutAction} className="mt-2">
+                <button type="submit" className="text-xs text-accent hover:underline">
+                  Sign out
+                </button>
+              </form>
+            </div>
+          }
+        />
+        <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+      </div>
     </div>
   );
 }

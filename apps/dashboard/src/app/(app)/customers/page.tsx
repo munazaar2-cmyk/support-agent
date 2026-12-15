@@ -40,6 +40,7 @@ export default async function CustomersPage({
         {customers.length === 0 ? (
           <EmptyState>No customers found.</EmptyState>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-muted">
@@ -58,6 +59,7 @@ export default async function CustomersPage({
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </>

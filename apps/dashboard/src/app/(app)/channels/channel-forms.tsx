@@ -20,8 +20,8 @@ export function ChannelForms({
 }) {
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <WidgetCard channel={channel} canManage={canManage} />
-      <EmailCard channel={channel} canManage={canManage} emailConfigured={emailConfigured} />
+      <div className="min-w-0"><WidgetCard channel={channel} canManage={canManage} /></div>
+      <div className="min-w-0"><EmailCard channel={channel} canManage={canManage} emailConfigured={emailConfigured} /></div>
     </div>
   );
 }

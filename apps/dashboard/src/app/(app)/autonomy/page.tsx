@@ -15,6 +15,7 @@ export default async function AutonomyPage() {
         subtitle="How much the agent may do without a human. Automatic still follows every policy limit; the agent never executes anything outside policy."
       />
       <Card>
+        <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs text-muted">
@@ -34,6 +35,7 @@ export default async function AutonomyPage() {
             ))}
           </tbody>
         </table>
+        </div>
       </Card>
       {!canEdit ? (
         <p className="mt-3 text-xs text-muted">

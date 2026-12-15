@@ -44,7 +44,7 @@ export default async function PolicyPage({
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <Card>
             <h2 className="mb-3 text-sm font-semibold">
               {shown ? `Policy v${shown.version} (${shown.status})` : 'No policy'}
@@ -84,6 +84,7 @@ export default async function PolicyPage({
 
           <Card>
             <h2 className="mb-2 text-sm font-semibold">Versions</h2>
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted">
@@ -108,10 +109,11 @@ export default async function PolicyPage({
                 ))}
               </tbody>
             </table>
+            </div>
           </Card>
         </div>
 
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {active ? (
             <Card>
               <h2 className="mb-2 text-sm font-semibold">Active policy lines</h2>
