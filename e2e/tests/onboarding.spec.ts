@@ -97,17 +97,20 @@ test.describe.serial('invite-only onboarding', () => {
     await invitee.page.locator('#invite-password').fill(INVITEE_PASSWORD);
     await invitee.page.getByRole('button', { name: /accept|create|continue/i }).click();
     // With Supabase email confirmation on, signUp returns no session, so the
-    // app bounces to /login. (If the project ever runs with confirmation off,
-    // the user lands straight in the app — handle both.)
-    await invitee.page.waitForURL(/\/(login|onboarding)/, { timeout: 30_000 });
-    if (invitee.page.url().includes('/login')) {
+    // app bounces /onboarding → /login. The client-side redirect passes
+    // through /onboarding transiently, so wait for a stable terminal page
+    // instead of matching the URL once.
+    const loginEmail = invitee.page.locator('#email');
+    const onboardingReady = invitee.page.getByText('Set up your workspace');
+    await expect(loginEmail.or(onboardingReady)).toBeVisible({ timeout: 30_000 });
+    if (await loginEmail.isVisible()) {
       // Confirm the email the way SMTP delivery would, then sign in.
       await confirmAuthEmail(INVITEE_EMAIL);
       await login(invitee.page, INVITEE_EMAIL, INVITEE_PASSWORD);
     }
     // ---------- 5. Onboarding wizard ----------
     await invitee.page.goto('/onboarding');
-    await expect(invitee.page.getByText('Company details')).toBeVisible();
+    await expect(invitee.page.getByRole('heading', { name: 'Company details' })).toBeVisible();
 
     // Step 1 — company name.
     await invitee.page.getByLabel('Workspace name').fill(COMPANY);
@@ -116,14 +119,14 @@ test.describe.serial('invite-only onboarding', () => {
     await invitee.page.getByRole('button', { name: 'Next' }).click();
 
     // Step 2 — upload a doc (synchronous ingest + embedding).
-    await expect(invitee.page.getByText('Connect your docs')).toBeVisible();
+    await expect(invitee.page.getByRole('heading', { name: 'Connect your docs' })).toBeVisible();
     await invitee.page.locator('input[type="file"][name="files"]').setInputFiles(FIXTURE_DOC);
     await invitee.page.getByRole('button', { name: 'Upload', exact: true }).click();
     await expect(invitee.page.getByText('Files ingested.')).toBeVisible({ timeout: 120_000 });
     await invitee.page.getByRole('button', { name: 'Next' }).click();
 
     // Step 3 — policy test panel.
-    await expect(invitee.page.getByText('Your support policy')).toBeVisible();
+    await expect(invitee.page.getByRole('heading', { name: 'Your support policy' })).toBeVisible();
     await invitee.page.getByRole('button', { name: 'Test policy' }).click();
     await expect(invitee.page.locator('pre').last()).toContainText(/"(decision|outcome|allowed)"/i, {
       timeout: 30_000,
@@ -131,7 +134,7 @@ test.describe.serial('invite-only onboarding', () => {
     await invitee.page.getByRole('button', { name: 'Next' }).click();
 
     // Step 4 — customers CSV (optional but exercised).
-    await expect(invitee.page.getByText('Customers (optional)')).toBeVisible();
+    await expect(invitee.page.getByRole('heading', { name: 'Customers (optional)' })).toBeVisible();
     await invitee.page
       .getByLabel('Customers CSV')
       .fill('customer_ref,email,display_name,plan_name,subscription_status\n' +
@@ -144,7 +147,7 @@ test.describe.serial('invite-only onboarding', () => {
     await invitee.page.getByRole('button', { name: 'Next' }).click();
 
     // Step 6 — test chat with the real agent (live model).
-    await expect(invitee.page.getByText('Test chat')).toBeVisible();
+    await expect(invitee.page.getByRole('heading', { name: 'Test chat' })).toBeVisible();
     await invitee.page.getByLabel('Test message').fill('How do I reset my password?');
     await invitee.page.getByRole('button', { name: 'Send', exact: true }).click();
     const agentBubble = invitee.page
@@ -158,7 +161,7 @@ test.describe.serial('invite-only onboarding', () => {
     await invitee.page.getByRole('button', { name: 'Next' }).click();
 
     // Step 7 — channels: grab the widget public key from the snippet.
-    await expect(invitee.page.getByText('Channels')).toBeVisible();
+    await expect(invitee.page.getByRole('heading', { name: 'Channels' })).toBeVisible();
     const snippet = await invitee.page.locator('pre').innerText();
     const keyMatch = snippet.match(/data-key="(wk_[A-Za-z0-9]+)"/);
     expect(keyMatch, 'widget snippet should contain a wk_ public key').not.toBeNull();
@@ -166,7 +169,7 @@ test.describe.serial('invite-only onboarding', () => {
     await invitee.page.getByRole('button', { name: 'Next' }).click();
 
     // Step 8 — launch.
-    await expect(invitee.page.getByText('Launch')).toBeVisible();
+    await expect(invitee.page.getByRole('heading', { name: 'Launch' })).toBeVisible();
     await invitee.page.getByRole('button', { name: 'Launch', exact: true }).click();
     await expect(invitee.page.getByText(/workspace is live/i)).toBeVisible({ timeout: 30_000 });
 
