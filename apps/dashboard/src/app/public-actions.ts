@@ -80,7 +80,13 @@ export async function submitAccessRequestAction(
       currentTool: input.currentTool,
       message: input.message,
     });
-  } catch {
+  } catch (error) {
+    // Log enough to diagnose (pg errors never include the password) while the
+    // visitor still sees a generic message.
+    console.error(
+      'submitAccessRequest failed:',
+      error instanceof Error ? `${error.name}: ${error.message}` : error,
+    );
     return { ok: false, error: 'Something went wrong. Please try again.' };
   }
   return SUCCESS;
