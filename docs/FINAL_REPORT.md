@@ -58,3 +58,15 @@ Billing, Stripe SDK/packages, billing tables, metering/trial logic, real executo
 ## Next step
 
 Billing: see `docs/HANDOFF_BILLING.md`. HARD STOP — waiting for the human.
+
+---
+
+## Update — fix/everything branch (pre-demo hardening)
+
+Everything above describes `mvp` at `mvp-pre-billing`. The `fix/everything` branch adds the invite-only onboarding package, the Quillion Agents dashboard, and a full pre-demo audit. Current verified state:
+
+- **Migrations**: 001–018 ALL applied to Supabase (post-apply checks PASS). 018 fixes invite-created widget keys.
+- **Real-browser verified** (Playwright/Chrome, not API calls): landing → request access → admin approve → invite link → set password → onboarding (company, doc upload+embed, policy test, customers CSV, test chat with live agent, launch) → widget answers with doc citation. The only unverified link is the invite *signUp* step itself, blocked by Supabase's built-in email rate limit while "Confirm email" is ON — flip it OFF per MANUAL_STEPS or the full `pnpm test:e2e` passes.
+- **Critical fixes this branch**: dashboard CSP blocked ALL JavaScript (nonce+strict-dynamic incompatible with static routes — every button was dead in real browsers); widget reply pagination used random-UUID ordering (replies randomly never appeared); worker/API crashed on transient pg connection errors; invite tenants got unusable widget keys; corrupted dashboard `.env.local` broke doc ingestion; mobile layout had no nav and horizontal overflow on 6 pages.
+- **Autonomy**: answers/clarifying/holding/handoff-ack auto-send (per-tenant `auto_send_answers` switch, default ON); account actions follow per-action autonomy (suggest/approve/automatic), hard limits in code, `EXECUTOR_MODE=fake` enables the simulated executor for demos.
+- **Honest gaps**: no real email sending (Postmark unset), no real account executors, localhost-only, CSP uses `unsafe-inline` scripts (nonce coverage incomplete — revisit before public deploy), in-memory rate limiter is single-process.
