@@ -602,11 +602,16 @@ export async function exportAuditCsv(
   const entries = await listAuditLog(tenantId, { ...options, limit: 10_000 });
   const header = 'created_at,ticket_id,action_id,actor,event,reason';
   const esc = (v: string | null) => {
-    const s = v ?? '';
+    let s = v ?? '';
+    // Neutralize spreadsheet formula injection: cells opening with =, +, -, @,
+    // tab or CR are prefixed with a single quote.
+    if (/^[=+\-@\t\r]/.test(s)) {
+      s = `'${s}`;
+    }
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = entries.map(e =>
-    [e.createdAt, e.ticketId ?? '', e.actionId ?? '', e.actor, e.event, esc(e.reason)]
+    [e.createdAt, e.ticketId ?? '', e.actionId ?? '', e.actor, e.event, e.reason ?? '']
       .map(v => esc(String(v)))
       .join(','),
   );

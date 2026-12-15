@@ -172,9 +172,15 @@ actor is always refused by the tool itself.
 - CSRF: server actions verify the request `Origin` against
   `DASHBOARD_ORIGIN`/request host and same-origin cookies; Next.js server
   actions also require the action id, so cross-site posts are rejected twice.
-- CSP is nonce-based (`src/lib/csp.ts`): per-request nonce in middleware,
-  `script-src 'self' 'nonce-…'`, `object-src 'none'`, `frame-ancestors
-  'none'`, `base-uri 'self'`. No `unsafe-inline`/`unsafe-eval` for scripts.
+- CSP is set per-request in middleware (`src/lib/csp.ts`):
+  `script-src 'self' 'unsafe-inline'`, `object-src 'none'`,
+  `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'`,
+  `connect-src` limited to self + Supabase. A nonce + `strict-dynamic`
+  policy was tried first, but Next.js only emits nonces on dynamically
+  rendered routes — static routes like `/login` can never carry one, and
+  `strict-dynamic` disables the `'self'` allowlist, which left every page
+  without working JavaScript. Revisit nonce coverage before any public
+  deploy; `unsafe-inline` is the documented trade-off for now.
 - Secrets stay server-side: `SUPABASE_ANON_KEY` is public-safe, but the
   dashboard's DB access uses `DATABASE_URL` (app_user) in server code only.
   A build-time scan (`scripts/check-client-secrets.mjs`, run in tests)

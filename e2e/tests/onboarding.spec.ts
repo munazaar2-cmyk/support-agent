@@ -3,14 +3,22 @@ import { confirmAuthEmail } from '../helpers/db.ts';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
-const ADMIN_EMAIL = 'devin-mvp-test@mailinator.com';
-const ADMIN_PASSWORD = 'TestPass123!';
+// Credentials come from the environment — never commit passwords.
+// E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD: a platform-admin account that
+// already exists in Supabase Auth (see docs/MANUAL_STEPS.md).
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? 'devin-mvp-test@mailinator.com';
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? '';
 const API_URL = 'http://localhost:3333';
 
 const stamp = Date.now();
 const INVITEE_EMAIL = `e2e-${stamp}@mailinator.com`;
-const INVITEE_PASSWORD = 'E2ePassw0rd!';
+// Generated per run — the invitee account is disposable.
+const INVITEE_PASSWORD = `E2e-${stamp}x!`;
 const COMPANY = `E2E Widgets ${stamp}`;
+
+if (!ADMIN_PASSWORD) {
+  throw new Error('E2E_ADMIN_PASSWORD is required — see docs/MANUAL_STEPS.md.');
+}
 
 const FIXTURE_DOC = resolve(
   dirname(fileURLToPath(import.meta.url)),

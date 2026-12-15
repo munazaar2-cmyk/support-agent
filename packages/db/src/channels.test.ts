@@ -619,13 +619,25 @@ describe('ticket status and state', () => {
 describe('channel config and cost cap', () => {
   it('returns tenant channel config', async () => {
     const config = await getTenantChannelConfig(tenantA);
-    expect(config?.autoSendAnswers).toBe(false);
+    expect(config?.autoSendAnswers).toBe(true);
     expect(config?.fromAddress).toBe('support@bright.example');
     expect(config?.fromName).toBe('Bright Support');
     expect(config?.replyToDomain).toBe('reply.bright.example');
     expect(config?.notifyEmail).toBe('ops@bright.example');
     expect(config?.inboundEmailToken).toBe(channelA.inboundToken);
     expect(config?.emailIdentityAllowsActions).toBe(false);
+  });
+
+  it('reflects auto_send_answers when switched off', async () => {
+    await client.query(
+      'UPDATE app.tenant_channels SET auto_send_answers = false WHERE tenant_id = $1',
+      [tenantA],
+    );
+    expect((await getTenantChannelConfig(tenantA))?.autoSendAnswers).toBe(false);
+    await client.query(
+      'UPDATE app.tenant_channels SET auto_send_answers = true WHERE tenant_id = $1',
+      [tenantA],
+    );
   });
 
   it('returns null config for a tenant without channels', async () => {
