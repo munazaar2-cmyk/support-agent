@@ -326,8 +326,11 @@ describe('accept_invite workspace creation', () => {
       'SELECT widget_public_key, inbound_email_token FROM app.tenant_channels WHERE tenant_id = $1',
       [tenantId],
     );
-    expect(channel.rows[0]?.widget_public_key).toMatch(/^wk_/);
-    expect(channel.rows[0]?.inbound_email_token).toMatch(/^em_/);
+    // Formats must match what the API resolvers accept, or the widget and
+    // inbound email can never resolve the channel (regression: invite keys
+    // were once wk_+64hex and every widget session returned 400).
+    expect(channel.rows[0]?.widget_public_key).toMatch(/^wk_[A-Za-z0-9_-]{24}$/);
+    expect(channel.rows[0]?.inbound_email_token).toMatch(/^[A-Za-z0-9_-]{32,128}$/);
   });
 
   it('rejects a different user and a reused token', async () => {
