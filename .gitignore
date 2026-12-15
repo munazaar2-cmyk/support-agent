@@ -12,3 +12,4 @@ e2e/playwright-report
 # local server logs
 dashboard*.log
 docs/screenshots/
+worker*.log
