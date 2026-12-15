@@ -224,6 +224,25 @@ export async function acceptInvite(tokenHash: string, userId: string): Promise<s
   });
 }
 
+/**
+ * Invite acceptance that creates the Supabase auth user itself (bcrypt via
+ * pgcrypto) instead of signUp, so it never depends on the mailer or the
+ * "Confirm email" setting. Only a valid unused invite can reach it; the
+ * account email always comes from the invite row.
+ */
+export async function acceptInviteWithPassword(
+  tokenHash: string,
+  password: string,
+): Promise<string> {
+  return withSystemClient(async client => {
+    const result = await client.query<{ accept_invite_with_password: string }>(
+      'SELECT app.accept_invite_with_password($1, $2) AS accept_invite_with_password',
+      [z.string().regex(/^[0-9a-f]{64}$/).parse(tokenHash), z.string().min(8).max(200).parse(password)],
+    );
+    return TenantIdSchema.parse(result.rows[0]?.accept_invite_with_password);
+  });
+}
+
 export type LaunchStatus = 'draft' | 'live';
 export const LaunchStatusSchema = z.enum(['draft', 'live']);
 

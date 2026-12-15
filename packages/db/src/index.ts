@@ -3,6 +3,7 @@ export {
   AccessRequestSchema,
   AccessRequestStatusSchema,
   acceptInvite,
+  acceptInviteWithPassword,
   generateInviteToken,
   getInviteByTokenHash,
   countCustomers,

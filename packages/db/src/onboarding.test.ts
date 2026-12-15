@@ -6,6 +6,7 @@ import { resetAndApplyTestMigrations } from './migration-test-helper.ts';
 import { resetPool } from './pool.ts';
 import {
   acceptInvite,
+  acceptInviteWithPassword,
   generateInviteToken,
   getInviteByTokenHash,
   getTenantLaunchStatus,
@@ -42,11 +43,37 @@ beforeAll(async () => {
   // Minimal auth.users stub: the real table only exists on Supabase. The
   // accept_invite function resolves auth.users at execution time.
   await client.query('CREATE SCHEMA IF NOT EXISTS auth');
+  await client.query('DROP TABLE IF EXISTS auth.identities');
+  await client.query('DROP TABLE IF EXISTS auth.users');
   await client.query(
-    `CREATE TABLE IF NOT EXISTS auth.users (
+    `CREATE TABLE auth.users (
+       instance_id uuid,
        id uuid PRIMARY KEY,
+       aud text,
+       role text,
        email text,
-       email_confirmed_at timestamptz
+       encrypted_password text,
+       email_confirmed_at timestamptz,
+       created_at timestamptz,
+       updated_at timestamptz,
+       raw_app_meta_data jsonb,
+       raw_user_meta_data jsonb,
+       confirmation_token text,
+       recovery_token text,
+       email_change_token_new text,
+       email_change text
+     )`,
+  );
+  await client.query(
+    `CREATE TABLE auth.identities (
+       id uuid PRIMARY KEY,
+       user_id uuid,
+       provider_id text,
+       identity_data jsonb,
+       provider text,
+       last_sign_in_at timestamptz,
+       created_at timestamptz,
+       updated_at timestamptz
      )`,
   );
 
@@ -362,6 +389,58 @@ describe('accept_invite workspace creation', () => {
       [requestId],
     );
     await expect(acceptInvite(invite.tokenHash, wrongUser)).rejects.toThrow(
+      /invite_invalid/,
+    );
+  });
+});
+
+describe('accept_invite_with_password', () => {
+  async function approvedInvite(email: string, company: string) {
+    const requestId = await submitAccessRequest({ name: 'Invitee', email, company });
+    const invite = generateInviteToken();
+    await reviewAccessRequest({
+      requestId,
+      adminUserId: adminUser,
+      decision: 'approved',
+      inviteTokenHash: invite.tokenHash,
+      inviteExpiresAt: invite.expiresAt,
+    });
+    return { requestId, invite };
+  }
+
+  it('creates the auth user and the workspace in one call', async () => {
+    const { invite } = await approvedInvite('selfserve@example.com', 'SelfServeCo');
+    const tenantId = await acceptInviteWithPassword(invite.tokenHash, 'Str0ng!Passw0rd');
+
+    const user = await client.query<{ id: string; email: string; encrypted_password: string }>(
+      `SELECT id, email, encrypted_password FROM auth.users WHERE email = 'selfserve@example.com'`,
+    );
+    expect(user.rows).toHaveLength(1);
+    expect(user.rows[0]?.encrypted_password).toMatch(/^\$2[aby]\$/);
+
+    const member = await client.query(
+      `SELECT role FROM app.tenant_members WHERE tenant_id = $1 AND user_id = $2`,
+      [tenantId, user.rows[0]?.id],
+    );
+    expect(member.rows[0]?.role).toBe('owner');
+
+    // Single-use: replaying the token fails.
+    await expect(acceptInviteWithPassword(invite.tokenHash, 'An0ther!Pass')).rejects.toThrow(
+      /invite_invalid/,
+    );
+  });
+
+  it('rejects when the invited email already has an account', async () => {
+    const { invite } = await approvedInvite('admin@example.com', 'DupCo');
+    await expect(acceptInviteWithPassword(invite.tokenHash, 'Str0ng!Passw0rd')).rejects.toThrow(
+      /invite_user_exists/,
+    );
+  });
+
+  it('rejects short passwords and invalid tokens', async () => {
+    const { invite } = await approvedInvite('weak@example.com', 'WeakCo');
+    await expect(acceptInviteWithPassword(invite.tokenHash, 'short')).rejects.toThrow();
+    await expect(acceptInviteWithPassword('f'.repeat(64), 'Str0ng!Passw0rd')).rejects.toThrow(
       /invite_invalid/,
     );
   });
