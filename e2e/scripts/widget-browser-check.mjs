@@ -50,16 +50,16 @@ async function ask(text, expectRe) {
 }
 
 await page.goto(`${base}/widget-demo?key=${key}`, { waitUntil: 'networkidle' });
-await page.screenshot({ path: 'e2e/test-results/widget-demo-page.png', fullPage: true });
+await page.screenshot({ path: 'test-results/widget-demo-page.png', fullPage: true });
 await page.getByLabel('Open support chat').click();
 await page.waitForTimeout(1500);
-await page.screenshot({ path: 'e2e/test-results/widget-open.png' });
+await page.screenshot({ path: 'test-results/widget-open.png' });
 
 await ask('hello');
 await ask('how do I reset my password?');
 await ask('I want a refund for my last payment');
 
-await page.screenshot({ path: 'e2e/test-results/widget-final.png' });
+await page.screenshot({ path: 'test-results/widget-final.png' });
 console.log('\nCONSOLE ERRORS:', consoleErrors.length ? consoleErrors : 'none');
 await browser.close();
 const failed = results.filter(r => !r.reply);
