@@ -147,6 +147,7 @@ function EmailCard({
     fromAddress: channel.fromAddress ?? '',
     replyToDomain: channel.replyToDomain ?? '',
     notifyEmail: channel.notifyEmail ?? '',
+    autoSendAnswers: channel.autoSendAnswers,
     handoffAcknowledgement: channel.handoffAcknowledgement,
     emailIdentityAllowsActions: channel.emailIdentityAllowsActions,
   });
@@ -167,6 +168,7 @@ function EmailCard({
         fromAddress: form.fromAddress.trim() === '' ? null : form.fromAddress.trim(),
         replyToDomain: form.replyToDomain.trim() === '' ? null : form.replyToDomain.trim(),
         notifyEmail: form.notifyEmail.trim() === '' ? null : form.notifyEmail.trim(),
+        autoSendAnswers: form.autoSendAnswers,
         handoffAcknowledgement: form.handoffAcknowledgement,
         emailIdentityAllowsActions: form.emailIdentityAllowsActions,
       }),
@@ -231,10 +233,22 @@ function EmailCard({
             </label>
           </div>
 
-          <p className="text-xs text-muted">
-            Answers, clarifying questions, and holding replies always send without approval.
-            Only account actions wait for approval, per the autonomy settings.
-          </p>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={form.autoSendAnswers}
+              onChange={e => set({ autoSendAnswers: e.target.checked })}
+              className="mt-1"
+            />
+            <span>
+              Auto-send agent answers
+              <span className="block text-xs text-muted">
+                The agent&apos;s answers and clarifying questions go straight to the customer.
+                Turn this off to review every reply before it sends. Account actions always
+                follow the autonomy settings on the Autonomy page.
+              </span>
+            </span>
+          </label>
           <label className="flex items-start gap-2 text-sm">
             <input
               type="checkbox"

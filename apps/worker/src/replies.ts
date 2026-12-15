@@ -188,9 +188,10 @@ export async function handleAgentRunResult(
   }
 
   // answer | needs_clarification — customer-facing replies send without
-  // approval. If an account action is still pending and the reply claims it
-  // already happened, fall back to the fixed holding reply (also safe to
-  // send) — defence in depth.
+  // approval when the tenant's auto_send_answers switch is on (the default
+  // for new tenants). If an account action is still pending and the reply
+  // claims it already happened, fall back to the fixed holding reply
+  // (also safe to send) — defence in depth.
   let body = decision.reply;
   const pendingAction = store.hasPendingAction
     ? await store.hasPendingAction(input.tenantId, input.ticketId)
@@ -209,5 +210,5 @@ export async function handleAgentRunResult(
     await store.setTicketStatus(input.tenantId, input.ticketId, 'answered');
     return { outboundId: null, autoSent: false };
   }
-  return queueCustomerReply(store, input, ticket, config, body, true);
+  return queueCustomerReply(store, input, ticket, config, body, config.autoSendAnswers);
 }
