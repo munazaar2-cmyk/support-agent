@@ -28,7 +28,7 @@ page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text())
 page.on('pageerror', e => consoleErrors.push('PAGEERROR: ' + e.message));
 
 const results = [];
-async function ask(text, expectRe) {
+async function ask(text) {
   const before = await page.locator('.sa-msg-agent').count();
   await page.getByRole('textbox', { name: 'Message' }).fill(text);
   await page.getByRole('button', { name: 'Send message' }).click();
