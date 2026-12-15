@@ -30,6 +30,7 @@ const envSchema = z.object({
   WIDGET_SESSION_SECRET: z.string().min(1).optional(),
   APP_ENCRYPTION_KEY: z.string().min(1).optional(),
   POSTMARK_SERVER_TOKEN: z.string().min(1).optional(),
+  EXECUTOR_MODE: z.enum(['fake', 'unavailable']).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
