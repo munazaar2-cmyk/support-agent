@@ -137,8 +137,8 @@ test.describe.serial('invite-only onboarding', () => {
     await expect(invitee.page.getByRole('heading', { name: 'Customers (optional)' })).toBeVisible();
     await invitee.page
       .getByLabel('Customers CSV')
-      .fill('customer_ref,email,display_name,plan_name,subscription_status\n' +
-        'cust_1,ada@example.com,Ada,pro,active');
+      .fill('customer_ref,email,display_name,plan_name,subscription_status,amount_paid_cents\n' +
+        'cust_1,ada@example.com,Ada,pro,active,9900');
     await invitee.page.getByRole('button', { name: 'Import', exact: true }).click();
     await expect(invitee.page.locator('pre')).toContainText(/import/i, { timeout: 30_000 });
     await invitee.page.getByRole('button', { name: 'Next' }).click();
@@ -188,11 +188,15 @@ test.describe.serial('invite-only onboarding', () => {
 
     // The worker picks up the run_ticket job, the agent answers from the
     // uploaded doc, and the reply auto-sends back to the widget.
-    const widgetReply = widgetPage.locator('.sa-msg-agent').last();
+    // The widget shows a canned greeting bubble on open, so wait for the
+    // agent reply itself (a second .sa-msg-agent matching the answer).
+    const widgetReply = widgetPage
+      .locator('.sa-msg-agent')
+      .filter({ hasText: /password|reset|settings/i })
+      .last();
     await expect(widgetReply).toBeVisible({ timeout: 180_000 });
     const replyText = await widgetReply.innerText();
     expect(replyText.trim().length).toBeGreaterThan(10);
-    expect(replyText.toLowerCase()).toMatch(/password|reset|settings/i);
 
     await visitor.context.close();
     await admin.context.close();

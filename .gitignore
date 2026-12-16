@@ -13,3 +13,4 @@ e2e/playwright-report
 dashboard*.log
 docs/screenshots/
 worker*.log
+logs-dashboard.*.log

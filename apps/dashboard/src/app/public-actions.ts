@@ -18,8 +18,10 @@ const AccessRequestSchema = z.object({
 });
 
 const ipLimiter = new RateLimiter({
-  limitPerWindow: 5,
-  writeLimitPerWindow: 5,
+  // Offices/NAT share one IP; 5/hour was exhausted by a few e2e runs and
+  // would block real evaluators. Still tight enough to blunt spam.
+  limitPerWindow: 20,
+  writeLimitPerWindow: 20,
   windowMs: 60 * 60 * 1000,
 });
 const emailLimiter = new RateLimiter({
