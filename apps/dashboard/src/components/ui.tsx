@@ -56,8 +56,8 @@ export function statusTone(status: string): keyof typeof badgeTones {
 export function PageHeader({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <div className="mb-6">
-      <h1 className="text-2xl font-semibold">{title}</h1>
-      {subtitle ? <p className="mt-1 text-sm text-muted">{subtitle}</p> : null}
+      <h1 className="text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1>
+      {subtitle ? <p className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">{subtitle}</p> : null}
     </div>
   );
 }

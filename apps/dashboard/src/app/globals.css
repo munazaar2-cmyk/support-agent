@@ -47,6 +47,7 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-sans);
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
 }
 

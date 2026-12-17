@@ -53,6 +53,21 @@ export async function widgetKeyForTenant(tenantName: string): Promise<string> {
   return key;
 }
 
+/** Returns the newest ticket id for the named tenant, or null. */
+export async function latestTicketId(tenantName: string): Promise<string | null> {
+  const c = await db();
+  const result = await c.query<{ id: string }>(
+    `SELECT t.id
+       FROM app.tickets t
+       JOIN app.tenants tn ON tn.id = t.tenant_id
+      WHERE tn.name = $1
+      ORDER BY t.created_at DESC
+      LIMIT 1`,
+    [tenantName],
+  );
+  return result.rows[0]?.id ?? null;
+}
+
 export async function closeDb(): Promise<void> {
   if (client) {
     await client.end();
