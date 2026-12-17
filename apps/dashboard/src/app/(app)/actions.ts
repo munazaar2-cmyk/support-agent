@@ -45,6 +45,7 @@ import {
   setAutonomyMode,
   setTicketStatus,
   setTicketTag,
+  queueHumanReply,
   updateChannelSettings,
   updateCustomerRecord,
   updateMemberRole,
@@ -213,6 +214,19 @@ export async function addTicketNoteAction(ticketId: string, body: string): Promi
     const id = await appendManualReply(c.tenantId, ticketId, body, actorEmail(c));
     refresh();
     return id ? { ok: true } : { ok: false, message: 'Ticket not found.' };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function sendTicketReplyAction(ticketId: string, body: string): Promise<ActionResult> {
+  try {
+    const c = await ctx('tickets.write');
+    const result = await queueHumanReply(c.tenantId, ticketId, body, actorEmail(c));
+    refresh();
+    return result.ok
+      ? { ok: true, message: 'Reply queued for delivery.' }
+      : { ok: false, message: result.message };
   } catch (error) {
     return fail(error);
   }

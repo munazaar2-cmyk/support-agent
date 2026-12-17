@@ -34,6 +34,7 @@ const ACTION_ITEM: PendingApprovalItem = {
     usageLevel: 'low',
     priorRefundCount: 0,
   },
+  customerMessage: 'I was charged twice this month.',
 };
 
 const REPLY_ITEM: PendingApprovalItem = {

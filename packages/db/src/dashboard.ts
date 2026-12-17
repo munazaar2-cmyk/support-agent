@@ -67,6 +67,7 @@ export const PendingApprovalItemSchema = z.object({
       priorRefundCount: z.number().int().nullable(),
     })
     .nullable(),
+  customerMessage: z.string().nullable(),
 });
 export type PendingApprovalItem = z.infer<typeof PendingApprovalItemSchema>;
 
@@ -89,13 +90,18 @@ export async function listPendingApprovals(
       last_payment_at: string | Date | null;
       usage_level: string | null;
       prior_refund_count: number | null;
+      customer_message: string | null;
     }>(
       `SELECT a.id, a.tenant_id, a.ticket_id, a.type, a.params, a.amount_cents,
               a.reason, a.policy_line, a.status, a.approver, a.idempotency_key,
               a.created_at, a.updated_at,
               t.subject, t.customer_ref, c.display_name, c.plan_name,
               c.subscription_status, c.amount_paid_cents, c.last_payment_at,
-              c.usage_level, c.prior_refund_count
+              c.usage_level, c.prior_refund_count,
+              (SELECT m.body FROM app.messages m
+               WHERE m.tenant_id = t.tenant_id AND m.ticket_id = t.id
+                 AND m.role = 'customer'
+               ORDER BY m.created_at DESC LIMIT 1) AS customer_message
        FROM app.actions a
        JOIN app.tickets t ON t.id = a.ticket_id AND t.tenant_id = a.tenant_id
        LEFT JOIN app.customers c ON c.tenant_id = t.tenant_id AND c.customer_ref = t.customer_ref
@@ -113,9 +119,14 @@ export async function listPendingApprovals(
       subject: string;
       customer_ref: string;
       display_name: string | null;
+      customer_message: string | null;
     }>(
       `SELECT o.id, o.ticket_id, o.channel, o.body, o.status, o.created_at,
-              t.subject, t.customer_ref, c.display_name
+              t.subject, t.customer_ref, c.display_name,
+              (SELECT m.body FROM app.messages m
+               WHERE m.tenant_id = t.tenant_id AND m.ticket_id = t.id
+                 AND m.role = 'customer'
+               ORDER BY m.created_at DESC LIMIT 1) AS customer_message
        FROM app.outbound_messages o
        JOIN app.tickets t ON t.id = o.ticket_id AND t.tenant_id = o.tenant_id
        LEFT JOIN app.customers c ON c.tenant_id = t.tenant_id AND c.customer_ref = t.customer_ref
@@ -162,6 +173,7 @@ export async function listPendingApprovals(
                   priorRefundCount: row.prior_refund_count,
                 }
               : null,
+          customerMessage: row.customer_message,
         }),
       );
     }
@@ -184,6 +196,7 @@ export async function listPendingApprovals(
           status: row.status,
           createdAt: toIso(row.created_at),
           customerFacts: null,
+          customerMessage: row.customer_message,
         }),
       );
     }

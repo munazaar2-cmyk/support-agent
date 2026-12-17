@@ -7,7 +7,7 @@ import {
   TenantIdSchema,
 } from '@support-agent/core';
 import { withTenant } from './pool.ts';
-import { getTenantChannelConfig, type TenantChannelConfig } from './channels.ts';
+import { createOutboundMessage, enqueueJob, getTenantChannelConfig, type TenantChannelConfig } from './channels.ts';
 
 const iso = z.union([z.string(), z.date()]);
 function toIso(value: string | Date): string {
@@ -194,6 +194,15 @@ export interface TicketDetail {
   messages: TicketMessage[];
   actions: TicketAction[];
   runs: RunSummary[];
+  customerFacts: {
+    displayName: string | null;
+    planName: string | null;
+    subscriptionStatus: string | null;
+    amountPaidCents: number | null;
+    lastPaymentAt: string | null;
+    usageLevel: string | null;
+    priorRefundCount: number | null;
+  } | null;
 }
 
 const DetailTicketRowSchema = TicketRowSchema.extend({ resolved_at: iso.nullable() });
@@ -246,6 +255,22 @@ export async function getTicketDetail(
        WHERE tenant_id = $1 AND ticket_id = $2 ORDER BY created_at`,
       [validTenant, validTicket],
     );
+
+    const customerResult = await client.query<{
+      display_name: string | null;
+      plan_name: string | null;
+      subscription_status: string | null;
+      amount_paid_cents: number | null;
+      last_payment_at: string | Date | null;
+      usage_level: string | null;
+      prior_refund_count: number | null;
+    }>(
+      `SELECT display_name, plan_name, subscription_status, amount_paid_cents,
+              last_payment_at, usage_level, prior_refund_count
+       FROM app.customers WHERE tenant_id = $1 AND customer_ref = $2`,
+      [validTenant, row.customer_ref],
+    );
+    const cf = customerResult.rows[0];
 
     const runs = await client.query<{
       id: string;
@@ -309,6 +334,22 @@ export async function getTicketDetail(
           createdAt: toIso(r.created_at),
         }),
       ),
+      customerFacts: cf
+        ? {
+            displayName: cf.display_name,
+            planName: cf.plan_name,
+            subscriptionStatus: cf.subscription_status,
+            amountPaidCents: cf.amount_paid_cents,
+            lastPaymentAt:
+              cf.last_payment_at === null
+                ? null
+                : cf.last_payment_at instanceof Date
+                  ? cf.last_payment_at.toISOString()
+                  : cf.last_payment_at,
+            usageLevel: cf.usage_level,
+            priorRefundCount: cf.prior_refund_count,
+          }
+        : null,
     };
   });
 }
@@ -426,6 +467,44 @@ export async function appendManualReply(
     );
     return result.rows[0]?.id ?? null;
   });
+}
+
+export async function queueHumanReply(
+  tenantId: string,
+  ticketId: string,
+  body: string,
+  actorEmail: string,
+): Promise<{ ok: true; outboundId: string } | { ok: false; message: string }> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  const validTicket = z.string().uuid().parse(ticketId);
+  const text = z.string().trim().min(1).max(10000).parse(body);
+  const email = z.string().email().parse(actorEmail);
+  const ticket = await withTenant(validTenant, async client => {
+    const result = await client.query<{ channel: string; customer_email: string }>(
+      `SELECT channel, customer_email FROM app.tickets WHERE id = $1 AND tenant_id = $2`,
+      [validTicket, validTenant],
+    );
+    return result.rows[0] ?? null;
+  });
+  if (!ticket) return { ok: false, message: 'Ticket not found.' };
+  const channel = ticket.channel === 'email' ? 'email' : 'widget';
+  const outbound = await createOutboundMessage({
+    tenantId: validTenant,
+    ticketId: validTicket,
+    channel,
+    toAddress: channel === 'email' ? ticket.customer_email : null,
+    body: text,
+    status: 'approved',
+  });
+  await enqueueJob(validTenant, 'send_message', { outboundMessageId: outbound.id });
+  await withTenant(validTenant, async client => {
+    await client.query(
+      `INSERT INTO app.audit_log (tenant_id, ticket_id, actor, event, reason)
+       VALUES ($1, $2, $3, 'human_reply_sent', 'reply sent by team member via dashboard')`,
+      [validTenant, validTicket, `human:${email}`],
+    );
+  });
+  return { ok: true, outboundId: outbound.id };
 }
 
 // --- Actions (action log) ---

@@ -1,8 +1,14 @@
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 
-export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+export function Card({
+  children,
+  className = '',
+  ...rest
+}: { children: ReactNode; className?: string } & Omit<ComponentProps<'div'>, 'children' | 'className'>) {
   return (
-    <div className={`rounded-xl border border-line bg-card p-4 shadow-sm ${className}`}>{children}</div>
+    <div className={`rounded-xl border border-line bg-card p-4 shadow-sm ${className}`} {...rest}>
+      {children}
+    </div>
   );
 }
 

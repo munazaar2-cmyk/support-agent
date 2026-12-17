@@ -36,8 +36,36 @@ function ActionCard({ item, canDecide }: { item: PendingApprovalItem; canDecide:
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
 
+  const approve = () =>
+    run(async () => {
+      const result =
+        item.kind === 'action'
+          ? await approveActionAction(item.id)
+          : await approveReplyAction(item.id);
+      if (result.ok && item.kind === 'action') {
+        return {
+          ok: true,
+          message: 'Approved — recorded. Execution is not connected yet, so the action will not run automatically.',
+        };
+      }
+      return result;
+    });
+
   return (
-    <Card>
+    <Card
+      tabIndex={0}
+      onKeyDown={e => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'a' || e.key === 'A') {
+          e.preventDefault();
+          if (canDecide) void approve();
+        } else if (e.key === 'r' || e.key === 'R') {
+          e.preventDefault();
+          if (canDecide) setRejecting(v => !v);
+        }
+      }}
+      className="outline-none focus-visible:ring-2 focus-visible:ring-accent"
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <Link href={`/tickets/${item.ticketId}`} className="font-medium text-accent hover:underline">
@@ -50,6 +78,12 @@ function ActionCard({ item, canDecide }: { item: PendingApprovalItem; canDecide:
         </div>
         <Badge tone={statusTone(item.status)}>{item.status}</Badge>
       </div>
+
+      {item.customerMessage ? (
+        <blockquote className="mt-2 rounded-lg border-l-2 border-line bg-bg px-3 py-2 text-sm text-muted">
+          “{item.customerMessage}”
+        </blockquote>
+      ) : null}
 
       {item.kind === 'action' ? (
         <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
@@ -121,13 +155,7 @@ function ActionCard({ item, canDecide }: { item: PendingApprovalItem; canDecide:
           <button
             type="button"
             disabled={pending}
-            onClick={() =>
-              run(() =>
-                item.kind === 'action'
-                  ? approveActionAction(item.id)
-                  : approveReplyAction(item.id),
-              )
-            }
+            onClick={() => void approve()}
             className="rounded bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg disabled:opacity-50"
           >
             Approve
@@ -233,6 +261,9 @@ function ActionCard({ item, canDecide }: { item: PendingApprovalItem; canDecide:
         <p role="status" className="mt-2 text-sm text-muted">
           {message}
         </p>
+      ) : null}
+      {canDecide ? (
+        <p className="mt-2 text-xs text-muted">Keyboard: focus a card, press A to approve or R to reject.</p>
       ) : null}
     </Card>
   );
