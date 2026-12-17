@@ -48,6 +48,8 @@ import {
   updateChannelSettings,
   updateCustomerRecord,
   updateMemberRole,
+  updateTenantName,
+  updateTenantWebsite,
   updatePendingReplyBody,
   appendManualReply,
   withTenant,
@@ -627,6 +629,40 @@ export async function addMemberAction(input: {
     });
     refresh();
     return { ok: true, data: member };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+// ---------- Settings ----------
+
+export async function updateCompanyProfileAction(input: {
+  name: string;
+  website: string;
+}): Promise<ActionResult> {
+  try {
+    const c = await ctx('channels.manage');
+    const name = z.string().trim().min(1).max(200).parse(input.name);
+    const website = z.string().trim().max(500).parse(input.website);
+    await updateTenantName(c.tenantId, name);
+    await updateTenantWebsite(c.tenantId, website);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function updateSpendCapAction(dailyCapUsd: number | null): Promise<ActionResult> {
+  try {
+    const c = await ctx('channels.manage');
+    const micro =
+      dailyCapUsd === null
+        ? null
+        : Math.round(z.number().positive().max(10000).parse(dailyCapUsd) * 1_000_000);
+    const ok = await updateChannelSettings(c.tenantId, { dailyCostCapMicro: micro });
+    refresh();
+    return ok ? { ok: true } : { ok: false, message: 'Channels are not set up yet.' };
   } catch (error) {
     return fail(error);
   }

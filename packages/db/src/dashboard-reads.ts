@@ -933,6 +933,7 @@ export interface ChannelSettingsUpdate {
   autoSendMinConfidence?: number;
   handoffAcknowledgement?: boolean;
   emailIdentityAllowsActions?: boolean;
+  dailyCostCapMicro?: number | null;
 }
 
 export async function updateChannelSettings(
@@ -951,6 +952,7 @@ export async function updateChannelSettings(
       autoSendMinConfidence: z.number().min(0).max(1).optional(),
       handoffAcknowledgement: z.boolean().optional(),
       emailIdentityAllowsActions: z.boolean().optional(),
+      dailyCostCapMicro: z.number().int().positive().nullable().optional(),
     })
     .parse(update);
   return withTenant(validTenant, async client => {
@@ -982,6 +984,13 @@ export async function updateChannelSettings(
     }
     if (parsed.emailIdentityAllowsActions !== undefined) {
       settings.email_identity_allows_actions = parsed.emailIdentityAllowsActions;
+    }
+    if (parsed.dailyCostCapMicro !== undefined) {
+      if (parsed.dailyCostCapMicro === null) {
+        delete settings.daily_cost_cap_micro_dollars;
+      } else {
+        settings.daily_cost_cap_micro_dollars = parsed.dailyCostCapMicro;
+      }
     }
     await client.query(
       `UPDATE app.tenant_channels SET

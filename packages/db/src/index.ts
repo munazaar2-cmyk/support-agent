@@ -11,6 +11,7 @@ export {
   getTenantProfile,
   getTenantLaunchStatus,
   updateTenantName,
+  updateTenantWebsite,
   hashInviteToken,
   INVITE_TTL_MS,
   isPlatformAdmin,
@@ -26,6 +27,7 @@ export {
   type GeneratedInvite,
   type InviteInfo,
   type LaunchStatus,
+  type TenantProfile,
   type ReviewAccessRequestInput,
 } from './onboarding.ts';
 export { checkConnection, resetPool, resolveTicketTenant, withSystemClient, withTenant } from './pool.ts';

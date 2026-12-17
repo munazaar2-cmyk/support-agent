@@ -273,14 +273,15 @@ export async function setTenantLaunchStatus(
 
 export interface TenantProfile {
   name: string;
+  website: string;
   launchStatus: LaunchStatus;
 }
 
 export async function getTenantProfile(tenantId: string): Promise<TenantProfile> {
   const id = TenantIdSchema.parse(tenantId);
   return withTenant(id, async client => {
-    const result = await client.query<{ name: string; launch_status: string }>(
-      'SELECT name, launch_status FROM app.tenants WHERE id = $1',
+    const result = await client.query<{ name: string; website: string; launch_status: string }>(
+      'SELECT name, website, launch_status FROM app.tenants WHERE id = $1',
       [id],
     );
     const row = result.rows[0];
@@ -289,6 +290,7 @@ export async function getTenantProfile(tenantId: string): Promise<TenantProfile>
     }
     return {
       name: row.name,
+      website: row.website,
       launchStatus: LaunchStatusSchema.parse(row.launch_status),
     };
   });
@@ -301,6 +303,18 @@ export async function updateTenantName(tenantId: string, name: string): Promise<
   return withTenant(id, async client => {
     const result = await client.query(
       'UPDATE app.tenants SET name = $2 WHERE id = $1',
+      [id, trimmed],
+    );
+    return (result.rowCount ?? 0) > 0;
+  });
+}
+
+export async function updateTenantWebsite(tenantId: string, website: string): Promise<boolean> {
+  const id = TenantIdSchema.parse(tenantId);
+  const trimmed = z.string().trim().max(500).parse(website);
+  return withTenant(id, async client => {
+    const result = await client.query(
+      'UPDATE app.tenants SET website = $2 WHERE id = $1',
       [id, trimmed],
     );
     return (result.rowCount ?? 0) > 0;
