@@ -145,3 +145,22 @@ Steps 1, 2, 2b, 3, 3b, 4, 5, 6, 7, and 7b are complete. Next: Step 8 — eval ha
 - `pnpm test:e2e` PASSES end-to-end in real Chrome (1.2m): landing → request access → platform-admin approve → invite link → set password → 8-step onboarding (docs upload+embed, policy test, customers CSV, test chat, channels) → launch → widget answers "How do I reset my password?" with a doc-grounded reply. Spec bugs fixed along the way: customers CSV was missing required `amount_paid_cents`; widget reply locator matched the canned greeting bubble (now filters for the answer text); request-access IP rate limit raised 5→20/hr (in-memory limiter is exhausted by a few runs/NAT and silently drops submissions while still showing success — by design for enumeration resistance).
 - Ops note: `pnpm db:migrate --apply` runs `ALTER ROLE app_user PASSWORD` every time, and the Supabase pooler caches credentials — app_user auth fails for a few minutes afterwards (seen as "password authentication failed for user app_user" in dashboard logs). Harmless but expect transient DB errors right after a migrate.
 - Server-action errors were previously swallowed; `submitAccessRequestAction` now logs the real error server-side (diagnosed the app_user password issue with it).
+
+## Dashboard spec session (branch fix/everything, PR #1)
+
+Full 14-page dashboard spec implemented and verified in a real browser (Playwright, headless Chrome on Windows).
+
+- Nav restructure: grouped sidebar (Work / Knowledge / Controls / Developers / Account) with pending-approvals badge; header shows company name, Draft/Live chip, user menu. Mobile hamburger nav retained.
+- Home (`/overview`): Today stats (handled/answered/waiting/handed-off, avg response, spend vs cap), needs-attention list, Setup health panel (docs/policy/worker/model key/channel/widget-seen checks, red checks link to fixes), Test-the-agent box.
+- Approvals: pending/approved/rejected/executed view filters + decided history; cards show customer message, facts, policy line, and NEW hard-limit safety checklist (`hardLimitChecks` in core — non-negative, not cancelled, refund set/no-prior/≤paid); keyboard A/R shortcuts; "execution not connected" notice after approve.
+- Tickets list: search + status/channel filters with plain-word chips. Ticket detail: chat thread, customer-facts/decision/citations side panel, collapsible RunTrace, actions (resolve/reopen/re-run/tag/note), reply-as-human via `queueHumanReply`, edit-and-send for held replies.
+- Docs: source list with status/size/chunks, add by file/URL/text/help-center link, re-ingest/delete, "Search test" box, extra-material section.
+- Policy: version list with restore-as-draft, plain-English default lines, NEW "Try a scenario" panel (pick customer + policy version + request type/amount/message → verifyProposal result + deciding policy line + rule trace) replacing the raw-JSON tester.
+- Customers: table + editor + CSV import (template, preview, per-row validation, summary) + identity-verification note.
+- Autonomy: per-action suggest/approve/automatic table + replies section (auto-send, confidence threshold, always-escalate list) + read-only hard limits.
+- Channels: launch/pause, widget snippet + origins + NEW appearance settings (theme color, title, welcome message) with live preview — plumbed settings jsonb → `/v1/widget/sessions` `widget` config → widget bundle CSS vars/header/welcome bubble; email card with inbound address, webhook path, setup checklist, identity warnings.
+- API keys: create/scopes/show-once/revoke/last-used + MCP guide. Audit log: filters, expandable rows, CSV export (formula-injection safe). Access requests: platform-admin list/approve/reject/copy-invite.
+- Settings: company profile (name+website via migration 020 `tenants.website`), members CRUD, spend cap, launch/pause, danger zone with typed confirm, disabled Billing "Coming soon".
+- Setup wizard: reconciled to the spec's 5 steps (company → docs+customers+extra → policy test → test chat → channels+launch), resumable; onboarding e2e updated and passing.
+- New e2e specs: `pages.spec.ts` (all pages load + heading + no 360px overflow + desktop/mobile screenshots to git-ignored docs/screenshots/), `policy-check.spec.ts`, `widget-branding.spec.ts`. Full suite: 4/4 pass (~1.9m). `pnpm test` 677 tests green; typecheck/lint/build clean.
+- Mobile fix: `overflow-wrap: break-word` on body + PageHeader wrap — unbreakable tokens (emails, keys) no longer overflow at 360px.
