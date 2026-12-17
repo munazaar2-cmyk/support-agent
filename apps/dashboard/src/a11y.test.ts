@@ -35,6 +35,13 @@ const ACTION_ITEM: PendingApprovalItem = {
     priorRefundCount: 0,
   },
   customerMessage: 'I was charged twice this month.',
+  hardLimitChecks: [
+    { label: 'Amount is not negative', passed: true },
+    { label: 'Subscription is not cancelled', passed: true },
+    { label: 'Refund amount is set', passed: true },
+    { label: 'No prior refund in this window', passed: true },
+    { label: 'Refund does not exceed amount paid', passed: true },
+  ],
 };
 
 const REPLY_ITEM: PendingApprovalItem = {
@@ -47,6 +54,7 @@ const REPLY_ITEM: PendingApprovalItem = {
   reason: null,
   policyLine: null,
   body: 'Hi Ada, your refund is on its way.',
+  hardLimitChecks: null,
 };
 
 const TICKET: TicketListItem = {

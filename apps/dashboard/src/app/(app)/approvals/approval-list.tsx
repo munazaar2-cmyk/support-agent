@@ -140,6 +140,20 @@ function ActionCard({ item, canDecide }: { item: PendingApprovalItem; canDecide:
               </dd>
             </div>
           ) : null}
+          {item.hardLimitChecks && item.hardLimitChecks.length > 0 ? (
+            <div className="sm:col-span-2">
+              <dt className="text-xs text-muted">Safety checks (cannot be overridden)</dt>
+              <dd>
+                <ul className="mt-0.5 space-y-0.5 text-xs">
+                  {item.hardLimitChecks.map(check => (
+                    <li key={check.label} className={check.passed ? 'text-success' : 'text-danger'}>
+                      {check.passed ? '✓' : '✗'} {check.label}
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          ) : null}
         </dl>
       ) : (
         <div className="mt-3">

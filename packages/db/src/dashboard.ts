@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   ActionStatusSchema,
   ActionTypeSchema,
+  HardLimitCheckItemSchema,
+  hardLimitChecks,
   PolicyFactsSchema,
   TenantIdSchema,
   verifyProposal,
@@ -68,6 +70,7 @@ export const PendingApprovalItemSchema = z.object({
     })
     .nullable(),
   customerMessage: z.string().nullable(),
+  hardLimitChecks: z.array(HardLimitCheckItemSchema).nullable(),
 });
 export type PendingApprovalItem = z.infer<typeof PendingApprovalItemSchema>;
 
@@ -174,6 +177,20 @@ export async function listPendingApprovals(
                 }
               : null,
           customerMessage: row.customer_message,
+          hardLimitChecks:
+            parsed.type !== null &&
+            row.subscription_status !== null &&
+            row.amount_paid_cents !== null &&
+            row.prior_refund_count !== null
+              ? hardLimitChecks(
+                  {
+                    subscriptionStatus: row.subscription_status,
+                    amountPaidCents: row.amount_paid_cents,
+                    priorRefundCount: row.prior_refund_count,
+                  },
+                  { actionType: parsed.type, amountCents: parsed.amount_cents },
+                )
+              : null,
         }),
       );
     }
@@ -197,6 +214,7 @@ export async function listPendingApprovals(
           createdAt: toIso(row.created_at),
           customerFacts: null,
           customerMessage: row.customer_message,
+          hardLimitChecks: null,
         }),
       );
     }

@@ -59,7 +59,14 @@ export {
   checkHardLimits,
   evaluateCondition,
   evaluatePolicy,
+  hardLimitChecks,
+  HardLimitCheckItemSchema,
+  HardLimitFactsSchema,
+  HardLimitRequestSchema,
   verifyProposal,
+  type HardLimitCheckItem,
+  type HardLimitFacts,
+  type HardLimitRequest,
 } from './policy/policy.ts';
 export {
   DEFAULT_POLICY_LINES,

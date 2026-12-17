@@ -5,6 +5,7 @@ import {
   compareValues,
   evaluateCondition,
   evaluatePolicy,
+  hardLimitChecks,
   verifyProposal,
   type PolicyCondition,
   type PolicyConditionOperator,
@@ -507,5 +508,33 @@ describe('policy evaluator', () => {
       const result = verifyProposal(defaultRequest, facts, rules);
       expect(result.result).toBe('approved');
     });
+  });
+});
+
+describe('hardLimitChecks', () => {
+  const facts = { subscriptionStatus: 'active', amountPaidCents: 9900, priorRefundCount: 0 };
+
+  it('passes all refund checks for a valid refund', () => {
+    const checks = hardLimitChecks(facts, { actionType: 'refund', amountCents: 4900 });
+    expect(checks.every(c => c.passed)).toBe(true);
+    expect(checks).toHaveLength(5);
+  });
+
+  it('fails the amount-paid check when refund exceeds payment', () => {
+    const checks = hardLimitChecks(facts, { actionType: 'refund', amountCents: 20000 });
+    expect(checks.find(c => c.label === 'Refund does not exceed amount paid')?.passed).toBe(false);
+  });
+
+  it('fails when the subscription is cancelled', () => {
+    const checks = hardLimitChecks(
+      { ...facts, subscriptionStatus: 'cancelled' },
+      { actionType: 'password_reset', amountCents: null },
+    );
+    expect(checks.find(c => c.label === 'Subscription is not cancelled')?.passed).toBe(false);
+  });
+
+  it('only reports refund checks for refunds', () => {
+    const checks = hardLimitChecks(facts, { actionType: 'plan_change', amountCents: null });
+    expect(checks).toHaveLength(2);
   });
 });
