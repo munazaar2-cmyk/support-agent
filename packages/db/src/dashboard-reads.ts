@@ -1018,3 +1018,75 @@ export async function updateChannelSettings(
 
 export { getTenantChannelConfig };
 export type { TenantChannelConfig };
+
+export interface TodayOverview {
+  ticketsHandled: number;
+  answeredAutomatically: number;
+  handedToHuman: number;
+  avgResponseMs: number | null;
+  spendMicroToday: number;
+  failedJobsToday: number;
+  widgetSeen: boolean;
+  workerLastSeenAt: string | null;
+}
+
+export async function getTodayOverview(tenantId: string): Promise<TodayOverview> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  return withTenant(validTenant, async client => {
+    const runs = await client.query<{
+      status: string;
+      n: string;
+      avg_ms: string | null;
+      spend: string | null;
+    }>(
+      `SELECT status, count(*) AS n,
+              avg(latency_ms) AS avg_ms,
+              sum(cost_micro_dollars) AS spend
+       FROM app.runs
+       WHERE created_at >= date_trunc('day', now())
+       GROUP BY status`,
+    );
+    let answered = 0;
+    let handed = 0;
+    let avgSum = 0;
+    let avgCount = 0;
+    let spend = 0;
+    for (const r of runs.rows) {
+      const n = Number(r.n);
+      spend += Number(r.spend ?? 0);
+      if (r.status === 'completed') answered += n;
+      if (r.status === 'handed_off') handed += n;
+      if (r.avg_ms !== null) {
+        avgSum += Number(r.avg_ms) * n;
+        avgCount += n;
+      }
+    }
+    const handled = await client.query<{ n: string }>(
+      `SELECT count(DISTINCT ticket_id) AS n FROM app.runs
+       WHERE created_at >= date_trunc('day', now())`,
+    );
+    const failed = await client.query<{ n: string }>(
+      `SELECT count(*) AS n FROM app.jobs
+       WHERE status = 'failed' AND finished_at >= date_trunc('day', now())`,
+    );
+    const widget = await client.query<{ n: string }>(
+      `SELECT count(*) AS n FROM app.tickets WHERE channel = 'widget'`,
+    );
+    const worker = await client.query<{ last: string | null }>(
+      `SELECT NULLIF(max(GREATEST(COALESCE(locked_at, 'epoch'::timestamptz),
+                          COALESCE(finished_at, 'epoch'::timestamptz))),
+                    'epoch'::timestamptz) AS last
+       FROM app.jobs`,
+    );
+    return {
+      ticketsHandled: Number(handled.rows[0]?.n ?? 0),
+      answeredAutomatically: answered,
+      handedToHuman: handed,
+      avgResponseMs: avgCount > 0 ? Math.round(avgSum / avgCount) : null,
+      spendMicroToday: spend,
+      failedJobsToday: Number(failed.rows[0]?.n ?? 0),
+      widgetSeen: Number(widget.rows[0]?.n ?? 0) > 0,
+      workerLastSeenAt: worker.rows[0]?.last ?? null,
+    };
+  });
+}

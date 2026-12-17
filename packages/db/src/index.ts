@@ -262,5 +262,7 @@ export {
   type TicketListFilter,
   type TicketStatusCounts,
   type TicketMessage,
+  getTodayOverview,
+  type TodayOverview,
   type ToolCallRecord,
 } from './dashboard-reads.ts';
