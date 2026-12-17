@@ -41,6 +41,8 @@ import {
   revokeApiKey,
   rotateInboundSecret,
   rotateWidgetSecret,
+  deleteDocument,
+  reingestDocumentUrl,
   searchDocuments,
   setAutonomyMode,
   setTicketStatus,
@@ -419,6 +421,30 @@ export async function uploadDocFilesAction(formData: FormData): Promise<ActionRe
     }
     refresh();
     return { ok: true, data: results };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function deleteDocAction(documentId: string): Promise<ActionResult> {
+  try {
+    const c = await ctx('docs.manage');
+    const ok = await deleteDocument(c.tenantId, documentId);
+    refresh();
+    return ok ? { ok: true, message: 'Document deleted.' } : { ok: false, message: 'Document not found.' };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function reingestDocAction(documentId: string): Promise<ActionResult> {
+  try {
+    const c = await ctx('docs.manage');
+    const result = await reingestDocumentUrl(c.tenantId, documentId);
+    refresh();
+    return result.ok
+      ? { ok: true, message: 'Re-ingestion queued.' }
+      : { ok: false, message: result.message };
   } catch (error) {
     return fail(error);
   }

@@ -264,6 +264,8 @@ export {
   type TicketMessage,
   getTodayOverview,
   queueHumanReply,
+  deleteDocument,
+  reingestDocumentUrl,
   type TodayOverview,
   type ToolCallRecord,
 } from './dashboard-reads.ts';

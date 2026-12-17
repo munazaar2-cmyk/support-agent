@@ -883,6 +883,10 @@ export const CustomerListItemSchema = z.object({
   displayName: z.string().nullable(),
   planName: z.string().nullable(),
   subscriptionStatus: z.string().nullable(),
+  amountPaidCents: z.number().int().nullable(),
+  lastPaymentAt: z.string().nullable(),
+  daysSincePayment: z.number().int().nullable(),
+  priorRefundCount: z.number().int().nullable(),
   updatedAt: z.string(),
 });
 export type CustomerListItem = z.infer<typeof CustomerListItemSchema>;
@@ -902,9 +906,13 @@ export async function listCustomers(
       display_name: string | null;
       plan_name: string | null;
       subscription_status: string | null;
+      amount_paid_cents: number | null;
+      last_payment_at: string | Date | null;
+      prior_refund_count: number | null;
       updated_at: string | Date;
     }>(
-      `SELECT id, customer_ref, email, display_name, plan_name, subscription_status, updated_at
+      `SELECT id, customer_ref, email, display_name, plan_name, subscription_status,
+              amount_paid_cents, last_payment_at, prior_refund_count, updated_at
        FROM app.customers
        WHERE tenant_id = $1
          AND ($2::text IS NULL OR customer_ref ILIKE '%' || $2 || '%'
@@ -921,6 +929,27 @@ export async function listCustomers(
         displayName: r.display_name,
         planName: r.plan_name,
         subscriptionStatus: r.subscription_status,
+        amountPaidCents: r.amount_paid_cents,
+        lastPaymentAt:
+          r.last_payment_at === null
+            ? null
+            : r.last_payment_at instanceof Date
+              ? r.last_payment_at.toISOString()
+              : r.last_payment_at,
+        daysSincePayment:
+          r.last_payment_at === null
+            ? null
+            : Math.max(
+                0,
+                Math.floor(
+                  (Date.now() -
+                    (r.last_payment_at instanceof Date
+                      ? r.last_payment_at.getTime()
+                      : new Date(r.last_payment_at).getTime())) /
+                    86_400_000,
+                ),
+              ),
+        priorRefundCount: r.prior_refund_count,
         updatedAt: toIso(r.updated_at),
       }),
     );
@@ -1093,6 +1122,49 @@ export async function updateChannelSettings(
     );
     return true;
   });
+}
+
+export async function deleteDocument(
+  tenantId: string,
+  documentId: string,
+): Promise<boolean> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  const validDoc = z.string().uuid().parse(documentId);
+  return withTenant(validTenant, async client => {
+    await client.query('DELETE FROM app.chunks WHERE tenant_id = $1 AND document_id = $2', [
+      validTenant,
+      validDoc,
+    ]);
+    const result = await client.query('DELETE FROM app.documents WHERE id = $1 AND tenant_id = $2', [
+      validDoc,
+      validTenant,
+    ]);
+    return (result.rowCount ?? 0) > 0;
+  });
+}
+
+export async function reingestDocumentUrl(
+  tenantId: string,
+  documentId: string,
+): Promise<{ ok: true; url: string } | { ok: false; message: string }> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  const validDoc = z.string().uuid().parse(documentId);
+  const doc = await withTenant(validTenant, async client => {
+    const result = await client.query<{ source: string; url_or_path: string; kind: string }>(
+      `SELECT source, url_or_path, kind FROM app.documents WHERE id = $1 AND tenant_id = $2`,
+      [validDoc, validTenant],
+    );
+    return result.rows[0] ?? null;
+  });
+  if (!doc) return { ok: false, message: 'Document not found.' };
+  if (doc.source !== 'url') {
+    return { ok: false, message: 'Only web documents can be re-ingested — re-upload the file instead.' };
+  }
+  await enqueueJob(validTenant, 'ingest_docs', {
+    urls: [doc.url_or_path],
+    kind: doc.kind === 'extra' ? 'extra' : 'primary',
+  });
+  return { ok: true, url: doc.url_or_path };
 }
 
 export { getTenantChannelConfig };
