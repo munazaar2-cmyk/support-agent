@@ -38,6 +38,9 @@ function config(overrides: Partial<TenantChannelConfig> = {}): TenantChannelConf
     handoffAcknowledgement: false,
     emailIdentityAllowsActions: false,
     autoSendMinConfidence: 0.8,
+    widgetThemeColor: null,
+    widgetTitle: null,
+    widgetWelcomeMessage: null,
     ...overrides,
   };
 }

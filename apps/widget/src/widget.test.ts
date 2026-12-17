@@ -175,6 +175,67 @@ describe('support widget', () => {
     expect(agentBubble).toBeDefined();
   });
 
+  it('applies tenant branding from the session response', async () => {
+    const { fetchImpl } = makeFetch([
+      {
+        match: (url, method) => url.includes('/v1/widget/sessions') && method === 'POST',
+        respond: () =>
+          jsonResponse({
+            sessionToken: 'tok-1',
+            expiresAt: Date.now() + 60_000,
+            verified: false,
+            widget: {
+              title: 'Acme Help',
+              welcomeMessage: 'Welcome to Acme support!',
+              themeColor: '#0f766e',
+            },
+          }),
+      },
+      {
+        match: (url, method) => url.includes('/v1/widget/messages') && method === 'GET',
+        respond: () => jsonResponse({ messages: [], state: 'idle' }),
+      },
+    ]);
+    boot({ fetchImpl });
+    const host = document.getElementById('sa-widget-host') as HTMLElement;
+    const shadow = host.shadowRoot;
+    await vi.waitFor(() => {
+      expect(host.style.getPropertyValue('--sa-primary')).toBe('#0f766e');
+    });
+    expect(shadow?.querySelector('.sa-header-title')?.textContent).toBe('Acme Help');
+    expect(shadow?.querySelector('.sa-avatar')?.textContent).toBe('A');
+    (shadow?.querySelector('.sa-launcher') as HTMLButtonElement).click();
+    const welcome = [...(shadow?.querySelectorAll('.sa-msg-agent') ?? [])]
+      .find(el => el.textContent === 'Welcome to Acme support!');
+    expect(welcome).toBeDefined();
+  });
+
+  it('ignores an invalid theme color from the session response', async () => {
+    const { fetchImpl } = makeFetch([
+      {
+        match: (url, method) => url.includes('/v1/widget/sessions') && method === 'POST',
+        respond: () =>
+          jsonResponse({
+            sessionToken: 'tok-1',
+            expiresAt: Date.now() + 60_000,
+            verified: false,
+            widget: { title: null, welcomeMessage: null, themeColor: 'red; } body { display:none' },
+          }),
+      },
+      {
+        match: (url, method) => url.includes('/v1/widget/messages') && method === 'GET',
+        respond: () => jsonResponse({ messages: [], state: 'idle' }),
+      },
+    ]);
+    const host = boot({ fetchImpl });
+    await vi.waitFor(() => {
+      expect(host.querySelector('.sa-launcher')).not.toBeNull();
+    });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const el = document.getElementById('sa-widget-host') as HTMLElement;
+    expect(el.style.getPropertyValue('--sa-primary')).toBe('');
+  });
+
   it('includes the identity token in the session request when provided', async () => {
     window.SupportAgent = { identityToken: 'host-signed-jwt' };
     try {

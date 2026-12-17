@@ -327,6 +327,11 @@ export function createWidgetRouter(deps: WidgetDeps): Router {
       sessionToken: session.token,
       expiresAt: session.expiresAt,
       verified,
+      widget: {
+        title: channel.settings.widget_title ?? null,
+        welcomeMessage: channel.settings.widget_welcome_message ?? null,
+        themeColor: channel.settings.widget_theme_color ?? null,
+      },
     });
   }));
 

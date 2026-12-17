@@ -972,6 +972,9 @@ export interface ChannelDashboardView {
   handoffAcknowledgement: boolean;
   emailIdentityAllowsActions: boolean;
   dailyCostCapMicro: number | null;
+  widgetThemeColor: string | null;
+  widgetTitle: string | null;
+  widgetWelcomeMessage: string | null;
 }
 
 export async function getChannelDashboard(
@@ -1011,6 +1014,9 @@ export async function getChannelDashboard(
         handoffAcknowledgement: false,
         emailIdentityAllowsActions: false,
         dailyCostCapMicro: null,
+        widgetThemeColor: null,
+        widgetTitle: null,
+        widgetWelcomeMessage: null,
       };
     }
     return {
@@ -1027,6 +1033,9 @@ export async function getChannelDashboard(
       handoffAcknowledgement: config.handoffAcknowledgement,
       emailIdentityAllowsActions: config.emailIdentityAllowsActions,
       dailyCostCapMicro: config.dailyCostCapMicro,
+      widgetThemeColor: config.widgetThemeColor,
+      widgetTitle: config.widgetTitle,
+      widgetWelcomeMessage: config.widgetWelcomeMessage,
     };
   });
 }
@@ -1042,6 +1051,9 @@ export interface ChannelSettingsUpdate {
   handoffAcknowledgement?: boolean;
   emailIdentityAllowsActions?: boolean;
   dailyCostCapMicro?: number | null;
+  widgetThemeColor?: string | null;
+  widgetTitle?: string | null;
+  widgetWelcomeMessage?: string | null;
 }
 
 export async function updateChannelSettings(
@@ -1061,6 +1073,9 @@ export async function updateChannelSettings(
       handoffAcknowledgement: z.boolean().optional(),
       emailIdentityAllowsActions: z.boolean().optional(),
       dailyCostCapMicro: z.number().int().positive().nullable().optional(),
+      widgetThemeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
+      widgetTitle: z.string().min(1).max(60).nullable().optional(),
+      widgetWelcomeMessage: z.string().min(1).max(300).nullable().optional(),
     })
     .parse(update);
   return withTenant(validTenant, async client => {
@@ -1099,6 +1114,18 @@ export async function updateChannelSettings(
       } else {
         settings.daily_cost_cap_micro_dollars = parsed.dailyCostCapMicro;
       }
+    }
+    if (parsed.widgetThemeColor !== undefined) {
+      if (parsed.widgetThemeColor === null) delete settings.widget_theme_color;
+      else settings.widget_theme_color = parsed.widgetThemeColor;
+    }
+    if (parsed.widgetTitle !== undefined) {
+      if (parsed.widgetTitle === null) delete settings.widget_title;
+      else settings.widget_title = parsed.widgetTitle;
+    }
+    if (parsed.widgetWelcomeMessage !== undefined) {
+      if (parsed.widgetWelcomeMessage === null) delete settings.widget_welcome_message;
+      else settings.widget_welcome_message = parsed.widgetWelcomeMessage;
     }
     await client.query(
       `UPDATE app.tenant_channels SET

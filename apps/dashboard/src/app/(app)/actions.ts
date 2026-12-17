@@ -9,6 +9,7 @@ import {
   evaluatePolicy,
   PolicyFactsSchema,
   PolicyRuleSchema,
+  verifyProposal,
   TicketTagSchema,
   type Permission,
 } from '@support-agent/core';
@@ -23,9 +24,11 @@ import {
   createApiKey,
   createDraftPolicy,
   createSupportToolRegistry,
+  DbAccountProvider,
   editProposedAction,
   enqueueJob,
   FakeEmbedder,
+  getPolicyRules,
   GeminiEmbedder,
   hashDocument,
   ingestDocument,
@@ -317,6 +320,85 @@ export async function activatePolicyFormAction(formData: FormData): Promise<void
   const policyId = z.string().uuid().parse(formData.get('policyId'));
   await activatePolicy(c.tenantId, policyId);
   refresh();
+}
+
+export async function restorePolicyVersionFormAction(formData: FormData): Promise<void> {
+  const c = await ctx('policy.edit');
+  const policyId = z.string().uuid().parse(formData.get('policyId'));
+  const ruleViews = await getPolicyRules(c.tenantId, policyId);
+  const rules = z.array(PolicyRuleSchema).min(1).parse(
+    ruleViews.map(r => ({
+      id: r.id,
+      priority: r.priority,
+      conditions: r.conditions,
+      outcome: r.outcome,
+      retentionOffers: r.retentionOffers,
+      sourceLine: r.sourceLine,
+    })),
+  );
+  const existing = await listPolicies(c.tenantId);
+  const nextVersion = Math.max(0, ...existing.map(p => p.version)) + 1;
+  await createDraftPolicy(c.tenantId, { version: nextVersion, rules });
+  refresh();
+}
+
+const PolicyTestInputSchema = z.object({
+  customerRef: z.string().min(1).max(500).nullable(),
+  policyId: z.string().uuid(),
+  actionType: ActionTypeSchema,
+  amountCents: z.number().int().nonnegative().nullable(),
+  reason: z.string().min(1).max(2000),
+});
+
+export async function testPolicyScenarioAction(input: unknown): Promise<ActionResult> {
+  try {
+    const c = await ctx('policy.read');
+    const parsed = PolicyTestInputSchema.parse(input);
+    let facts: z.infer<typeof PolicyFactsSchema>;
+    if (parsed.customerRef !== null) {
+      const provider = new DbAccountProvider({ tenantId: c.tenantId });
+      try {
+        facts = await provider.getAccount(parsed.customerRef);
+      } catch {
+        return { ok: false, message: 'No customer record matches that reference.' };
+      }
+    } else {
+      facts = PolicyFactsSchema.parse({
+        planName: 'pro',
+        amountPaidCents: 9900,
+        daysSincePayment: 10,
+        usageLevel: 'low',
+        priorRefundCount: 0,
+        subscriptionStatus: 'active',
+        retentionOfferState: 'none',
+      });
+    }
+    const ruleViews = await getPolicyRules(c.tenantId, parsed.policyId);
+    const rules = z.array(PolicyRuleSchema).parse(
+      ruleViews.map(r => ({
+        id: r.id,
+        priority: r.priority,
+        conditions: r.conditions,
+        outcome: r.outcome,
+        retentionOffers: r.retentionOffers,
+        sourceLine: r.sourceLine,
+      })),
+    );
+    const verification = verifyProposal(
+      {
+        actionType: parsed.actionType,
+        amountCents: parsed.amountCents,
+        reason: parsed.reason,
+      },
+      facts,
+      rules,
+    );
+    const winningSourceLine =
+      rules.find(r => r.id === verification.decision.winningRule)?.sourceLine ?? null;
+    return { ok: true, data: { ...verification, winningSourceLine } };
+  } catch {
+    return { ok: false, message: 'Invalid policy test input.' };
+  }
 }
 
 export async function testPolicyAction(
