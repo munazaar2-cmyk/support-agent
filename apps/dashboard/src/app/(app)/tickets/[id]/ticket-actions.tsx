@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import {
   addTicketNoteAction,
   rerunTicketAction,
+  sendTicketReplyAction,
   setTicketStatusAction,
   setTicketTagAction,
 } from '../../actions.ts';
@@ -13,6 +14,7 @@ export function TicketActions({ ticketId }: { ticketId: string }) {
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const [reply, setReply] = useState('');
 
   const run = (fn: () => Promise<{ ok: boolean; message?: string }>) => {
     setMessage(null);
@@ -50,6 +52,33 @@ export function TicketActions({ ticketId }: { ticketId: string }) {
           className="rounded border border-line px-3 py-1.5 text-sm hover:bg-bg"
         >
           Re-run agent
+        </button>
+      </div>
+      <div className="mt-3">
+        <label htmlFor="ticket-reply" className="text-sm font-medium">
+          Reply to customer
+        </label>
+        <textarea
+          id="ticket-reply"
+          value={reply}
+          onChange={e => setReply(e.target.value)}
+          rows={3}
+          placeholder="This message is sent to the customer through the ticket's channel."
+          className="mt-1 block w-full rounded border border-line bg-bg px-2 py-1 text-sm"
+        />
+        <button
+          type="button"
+          disabled={pending || reply.trim() === ''}
+          onClick={() =>
+            run(async () => {
+              const result = await sendTicketReplyAction(ticketId, reply);
+              if (result.ok) setReply('');
+              return result;
+            })
+          }
+          className="mt-2 rounded bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg disabled:opacity-50"
+        >
+          Send reply
         </button>
       </div>
       <div className="mt-3">

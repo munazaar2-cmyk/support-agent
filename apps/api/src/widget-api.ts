@@ -209,6 +209,13 @@ export function createWidgetRouter(deps: WidgetDeps): Router {
 
   function corsFor(res: Response, req: Request, channel: ResolvedWidgetChannel): boolean {
     const origin = req.headers.origin;
+    // Same-origin embeds (e.g. a help page served next to the API) send no
+    // Origin header on GET requests. Browsers always send Origin on
+    // cross-origin calls, so a missing header cannot be a cross-origin
+    // browser request — allow it without CORS headers.
+    if (origin === undefined) {
+      return true;
+    }
     if (!originAllowed(origin, channel.allowedOrigins) || typeof origin !== 'string') {
       return false;
     }
@@ -320,6 +327,11 @@ export function createWidgetRouter(deps: WidgetDeps): Router {
       sessionToken: session.token,
       expiresAt: session.expiresAt,
       verified,
+      widget: {
+        title: channel.settings.widget_title ?? null,
+        welcomeMessage: channel.settings.widget_welcome_message ?? null,
+        themeColor: channel.settings.widget_theme_color ?? null,
+      },
     });
   }));
 

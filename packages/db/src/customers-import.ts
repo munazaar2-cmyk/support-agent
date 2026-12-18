@@ -40,6 +40,66 @@ const COLUMN_TO_FIELD: Readonly<Record<string, string>> = {
 
 const KNOWN_COLUMNS = new Set(Object.keys(COLUMN_TO_FIELD));
 
+export const CUSTOMER_IMPORT_FIELDS = Object.keys(COLUMN_TO_FIELD);
+
+const REQUIRED_COLUMNS = ['customer_ref', 'plan_name', 'subscription_status', 'amount_paid_cents'];
+
+/**
+ * Suggests canonical column names for a CSV header. Exact matches win; a few
+ * common aliases cover exports from other tools.
+ */
+export function suggestColumnMapping(header: readonly string[]): Record<string, string> {
+  const normalizedKnown = new Map(
+    Object.keys(COLUMN_TO_FIELD).map(column => [
+      column.replace(/[^a-z0-9]+/g, ''),
+      column,
+    ]),
+  );
+  const aliases: Record<string, string> = {
+    id: 'customer_ref',
+    customer: 'customer_ref',
+    customerid: 'customer_ref',
+    userid: 'customer_ref',
+    name: 'display_name',
+    customername: 'display_name',
+    plan: 'plan_name',
+    tier: 'plan_name',
+    status: 'subscription_status',
+    subscription: 'subscription_status',
+    paid: 'amount_paid_cents',
+    amountpaid: 'amount_paid_cents',
+    amountpaidcents: 'amount_paid_cents',
+    totalpaid: 'amount_paid_cents',
+    payments: 'amount_paid_cents',
+    lastpayment: 'last_payment_at',
+    paymentdate: 'last_payment_at',
+    usage: 'usage_level',
+    refunds: 'prior_refund_count',
+    refundcount: 'prior_refund_count',
+    interval: 'billing_interval',
+    billing: 'billing_interval',
+    offer: 'retention_offer_state',
+    retention: 'retention_offer_state',
+  };
+  const mapping: Record<string, string> = {};
+  for (const column of header) {
+    const trimmed = column.trim();
+    const normalized = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const known = normalizedKnown.get(normalized);
+    if (known !== undefined) {
+      mapping[column] = known;
+    } else if (aliases[normalized] !== undefined) {
+      mapping[column] = aliases[normalized] as string;
+    }
+  }
+  return mapping;
+}
+
+export function csvHeaderColumns(text: string): string[] {
+  const table = parseCsv(text);
+  return table[0] ?? [];
+}
+
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let field = '';
@@ -144,6 +204,7 @@ function collectDuplicates(records: readonly CustomerRecord[]): string[] {
 export function parseCustomerCsv(
   text: string,
   extraColumns: readonly string[] = [],
+  columnAliases: Readonly<Record<string, string>> = {},
 ): ParsedImport {
   const extraSet = new Set(extraColumns);
   const table = parseCsv(text);
@@ -151,8 +212,18 @@ export function parseCustomerCsv(
   if (!header) {
     return { records: [], issues: [{ row: 1, fields: ['header'] }], duplicates: [] };
   }
+  // Map each source header to its canonical column name. The alias '-' drops
+  // the column entirely; unmapped columns keep their own name.
+  const canonical = header.map(column => {
+    const alias = columnAliases[column];
+    if (alias === '-') return null;
+    if (alias !== undefined && KNOWN_COLUMNS.has(alias)) return alias;
+    return column;
+  });
   const allowed = new Set([...KNOWN_COLUMNS, ...extraSet]);
-  const unknown = header.filter(column => !allowed.has(column));
+  const unknown = canonical.filter(
+    (column): column is string => column !== null && !allowed.has(column),
+  );
   if (unknown.length > 0) {
     return {
       records: [],
@@ -160,8 +231,9 @@ export function parseCustomerCsv(
       duplicates: [],
     };
   }
-  const required = ['customer_ref', 'plan_name', 'subscription_status', 'amount_paid_cents'];
-  const missing = required.filter(column => !header.includes(column));
+  const missing = REQUIRED_COLUMNS.filter(
+    column => !canonical.includes(column),
+  );
   if (missing.length > 0) {
     return { records: [], issues: [{ row: 1, fields: missing }], duplicates: [] };
   }
@@ -170,8 +242,8 @@ export function parseCustomerCsv(
   for (let index = 1; index < table.length; index += 1) {
     const cells = table[index] as string[];
     const raw: Record<string, unknown> = {};
-    header.forEach((column, columnIndex) => {
-      raw[column] = cells[columnIndex] ?? '';
+    canonical.forEach((column, columnIndex) => {
+      if (column !== null) raw[column] = cells[columnIndex] ?? '';
     });
     const result = validateRecord(raw, extraSet);
     if (result.record) {
@@ -232,11 +304,12 @@ export function parseCustomerFile(
   fileName: string,
   content: string,
   extraColumns: readonly string[] = [],
+  columnAliases: Readonly<Record<string, string>> = {},
 ): ParsedImport {
   if (/\.json$/i.test(fileName)) {
     return parseCustomerJson(content, extraColumns);
   }
-  return parseCustomerCsv(content, extraColumns);
+  return parseCustomerCsv(content, extraColumns, columnAliases);
 }
 
 export interface ImportPlan {

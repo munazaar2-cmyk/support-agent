@@ -141,12 +141,14 @@ actor is always refused by the tool itself.
   DEFINER, `EXECUTE` to `app_user` only): SKIP LOCKED, one active
   `run_ticket` per ticket (partial unique index), max 3 running jobs per
   tenant (fairness), 5-minute stale-lock reclaim, `run_after` honoured.
-- `app.outbound_messages` stores customer-facing replies. Customer-facing
-  text (answers, clarifying questions, the fixed holding reply, and the
-  handoff acknowledgement) always sends without approval; only account
-  ACTIONS wait for approval per the per-action autonomy setting. A pending
-  account action plus completion-claim wording forces the fixed holding
-  reply instead (defence in depth).
+- `app.outbound_messages` stores customer-facing replies. Agent answers and
+  clarifying questions auto-send when the tenant's `auto_send_answers`
+  switch is on (default true for new tenants); otherwise they wait in
+  `pending_approval`. The fixed holding reply and handoff acknowledgement
+  always send — they are fixed templates that never claim an action
+  happened. Only account ACTIONS wait for approval per the per-action
+  autonomy setting. A pending account action plus completion-claim wording
+  forces the fixed holding reply instead (defence in depth).
 - Email sends go through Postmark with a custom RFC `Message-ID`
   (`<ticket-<id>-<outbound-id>@<reply_to_domain>>`) plus `In-Reply-To` /
   `References` so customer replies thread back onto the same ticket.
@@ -170,9 +172,15 @@ actor is always refused by the tool itself.
 - CSRF: server actions verify the request `Origin` against
   `DASHBOARD_ORIGIN`/request host and same-origin cookies; Next.js server
   actions also require the action id, so cross-site posts are rejected twice.
-- CSP is nonce-based (`src/lib/csp.ts`): per-request nonce in middleware,
-  `script-src 'self' 'nonce-…'`, `object-src 'none'`, `frame-ancestors
-  'none'`, `base-uri 'self'`. No `unsafe-inline`/`unsafe-eval` for scripts.
+- CSP is set per-request in middleware (`src/lib/csp.ts`):
+  `script-src 'self' 'unsafe-inline'`, `object-src 'none'`,
+  `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'`,
+  `connect-src` limited to self + Supabase. A nonce + `strict-dynamic`
+  policy was tried first, but Next.js only emits nonces on dynamically
+  rendered routes — static routes like `/login` can never carry one, and
+  `strict-dynamic` disables the `'self'` allowlist, which left every page
+  without working JavaScript. Revisit nonce coverage before any public
+  deploy; `unsafe-inline` is the documented trade-off for now.
 - Secrets stay server-side: `SUPABASE_ANON_KEY` is public-safe, but the
   dashboard's DB access uses `DATABASE_URL` (app_user) in server code only.
   A build-time scan (`scripts/check-client-secrets.mjs`, run in tests)

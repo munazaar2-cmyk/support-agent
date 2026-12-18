@@ -38,6 +38,9 @@ function config(overrides: Partial<TenantChannelConfig> = {}): TenantChannelConf
     handoffAcknowledgement: false,
     emailIdentityAllowsActions: false,
     autoSendMinConfidence: 0.8,
+    widgetThemeColor: null,
+    widgetTitle: null,
+    widgetWelcomeMessage: null,
     ...overrides,
   };
 }
@@ -115,8 +118,18 @@ describe('containsCompletionClaim', () => {
 });
 
 describe('handleAgentRunResult — answer', () => {
-  it('auto-sends the answer without approval', async () => {
+  it('queues the answer for approval when auto_send_answers is off', async () => {
     const h = buildStore({ config: config({ autoSendAnswers: false }) });
+    const result = await handleAgentRunResult(h.store, { ...input, decision: decision() });
+    expect(result.autoSent).toBe(false);
+    expect(h.outbounds).toHaveLength(1);
+    expect(h.outbounds[0]).toMatchObject({ status: 'pending_approval', channel: 'widget' });
+    expect(h.sends).toHaveLength(0);
+    expect(h.statuses).toEqual(['waiting_approval']);
+  });
+
+  it('auto-sends the answer without approval when auto_send_answers is on', async () => {
+    const h = buildStore({ config: config({ autoSendAnswers: true }) });
     const result = await handleAgentRunResult(h.store, { ...input, decision: decision() });
     expect(result.autoSent).toBe(true);
     expect(h.outbounds).toHaveLength(1);
@@ -125,7 +138,7 @@ describe('handleAgentRunResult — answer', () => {
     expect(h.statuses).toEqual(['answered']);
   });
 
-  it('auto-sends even below the old confidence or citation threshold', async () => {
+  it('auto-sends regardless of confidence or citation count', async () => {
     const h = buildStore({ config: config({ autoSendAnswers: true }) });
     await handleAgentRunResult(h.store, {
       ...input,
@@ -161,7 +174,9 @@ describe('handleAgentRunResult — answer', () => {
 
 describe('handleAgentRunResult — propose_action', () => {
   it('sends the fixed holding reply without approval while the action waits', async () => {
-    const h = buildStore({ config: config({ autoSendAnswers: true }) });
+    // The holding template is fixed and safe — it sends even when the
+    // tenant has auto_send_answers off.
+    const h = buildStore({ config: config({ autoSendAnswers: false }) });
     const result = await handleAgentRunResult(h.store, {
       ...input,
       decision: decision({ kind: 'propose_action' }),

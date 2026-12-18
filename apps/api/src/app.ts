@@ -90,6 +90,7 @@ export function createApp(deps: AppDeps = {}): Express {
     res.send(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>Acme Analytics — Help Center</title>
 <style>
   body{font-family:system-ui,-apple-system,sans-serif;margin:0;background:#f6f7f9;color:#111827}

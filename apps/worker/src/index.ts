@@ -105,7 +105,11 @@ async function main(): Promise<void> {
     if (!registry) {
       registry = createSupportToolRegistry({
         accountProvider: new DbAccountProvider({ tenantId }),
-        executor: liveModel ? unavailableExecutor() : new FakeExecutor(),
+        // EXECUTOR_MODE=fake forces the simulated executor (demos/tests);
+        // otherwise live-model runs get unavailableExecutor since no real
+        // account integrations exist yet.
+        executor:
+          env.EXECUTOR_MODE === 'fake' || !liveModel ? new FakeExecutor() : unavailableExecutor(),
         embedder,
       });
       registries.set(tenantId, registry);

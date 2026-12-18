@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { buildCsp } from './csp.ts';
 
 describe('buildCsp', () => {
-  const csp = buildCsp('test-nonce-123', 'https://xyz.supabase.co');
+  const csp = buildCsp('https://xyz.supabase.co');
 
-  it('uses a per-request nonce with strict-dynamic', () => {
-    expect(csp).toContain("script-src 'self' 'nonce-test-nonce-123' 'strict-dynamic'");
-    expect(csp).not.toContain("script-src 'unsafe-inline'");
+  it('allows self-hosted and inline scripts (Next.js bootstrap)', () => {
+    expect(csp).toContain("script-src 'self' 'unsafe-inline'");
   });
 
   it('forbids framing and objects', () => {
@@ -22,14 +21,14 @@ describe('buildCsp', () => {
   });
 
   it('omits empty origins cleanly', () => {
-    const bare = buildCsp('n', '');
+    const bare = buildCsp('');
     expect(bare).toContain("connect-src 'self'");
     expect(bare).not.toContain('connect-src  ');
   });
 
   it('only allows eval when explicitly enabled (dev mode)', () => {
-    expect(buildCsp('n', '', true)).toContain("'unsafe-eval'");
-    expect(buildCsp('n', '', false)).not.toContain('unsafe-eval');
+    expect(buildCsp('', true)).toContain("'unsafe-eval'");
+    expect(buildCsp('', false)).not.toContain('unsafe-eval');
     expect(csp).not.toContain('unsafe-eval');
   });
 });

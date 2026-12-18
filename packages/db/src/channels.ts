@@ -10,6 +10,9 @@ export const CHANNEL_SETTINGS_SCHEMA = z.object({
   handoff_acknowledgement: z.boolean().optional(),
   daily_cost_cap_micro_dollars: z.number().int().positive().optional(),
   auto_send_min_confidence: z.number().min(0).max(1).optional(),
+  widget_theme_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  widget_title: z.string().min(1).max(60).optional(),
+  widget_welcome_message: z.string().min(1).max(300).optional(),
 }).passthrough();
 export type ChannelSettings = z.infer<typeof CHANNEL_SETTINGS_SCHEMA>;
 
@@ -943,6 +946,9 @@ export interface TenantChannelConfig {
   handoffAcknowledgement: boolean;
   emailIdentityAllowsActions: boolean;
   autoSendMinConfidence: number;
+  widgetThemeColor: string | null;
+  widgetTitle: string | null;
+  widgetWelcomeMessage: string | null;
 }
 
 export async function getTenantChannelConfig(
@@ -979,6 +985,9 @@ export async function getTenantChannelConfig(
       handoffAcknowledgement: settings.handoff_acknowledgement === true,
       emailIdentityAllowsActions: settings.email_identity_allows_actions === true,
       autoSendMinConfidence: settings.auto_send_min_confidence ?? 0.8,
+      widgetThemeColor: settings.widget_theme_color ?? null,
+      widgetTitle: settings.widget_title ?? null,
+      widgetWelcomeMessage: settings.widget_welcome_message ?? null,
     };
   });
 }

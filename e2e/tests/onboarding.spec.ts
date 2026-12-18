@@ -3,14 +3,22 @@ import { confirmAuthEmail } from '../helpers/db.ts';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
-const ADMIN_EMAIL = 'devin-mvp-test@mailinator.com';
-const ADMIN_PASSWORD = 'TestPass123!';
+// Credentials come from the environment — never commit passwords.
+// E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD: a platform-admin account that
+// already exists in Supabase Auth (see docs/MANUAL_STEPS.md).
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? 'devin-mvp-test@mailinator.com';
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? '';
 const API_URL = 'http://localhost:3333';
 
 const stamp = Date.now();
 const INVITEE_EMAIL = `e2e-${stamp}@mailinator.com`;
-const INVITEE_PASSWORD = 'E2ePassw0rd!';
+// Generated per run — the invitee account is disposable.
+const INVITEE_PASSWORD = `E2e-${stamp}x!`;
 const COMPANY = `E2E Widgets ${stamp}`;
+
+if (!ADMIN_PASSWORD) {
+  throw new Error('E2E_ADMIN_PASSWORD is required — see docs/MANUAL_STEPS.md.');
+}
 
 const FIXTURE_DOC = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -89,54 +97,53 @@ test.describe.serial('invite-only onboarding', () => {
     await invitee.page.locator('#invite-password').fill(INVITEE_PASSWORD);
     await invitee.page.getByRole('button', { name: /accept|create|continue/i }).click();
     // With Supabase email confirmation on, signUp returns no session, so the
-    // app bounces to /login. (If the project ever runs with confirmation off,
-    // the user lands straight in the app — handle both.)
-    await invitee.page.waitForURL(/\/(login|onboarding)/, { timeout: 30_000 });
-    if (invitee.page.url().includes('/login')) {
+    // app bounces /onboarding → /login. The client-side redirect passes
+    // through /onboarding transiently, so wait for a stable terminal page
+    // instead of matching the URL once.
+    const loginEmail = invitee.page.locator('#email');
+    const onboardingReady = invitee.page.getByText('Set up your workspace');
+    await expect(loginEmail.or(onboardingReady)).toBeVisible({ timeout: 30_000 });
+    if (await loginEmail.isVisible()) {
       // Confirm the email the way SMTP delivery would, then sign in.
       await confirmAuthEmail(INVITEE_EMAIL);
       await login(invitee.page, INVITEE_EMAIL, INVITEE_PASSWORD);
     }
-    // ---------- 5. Onboarding wizard ----------
+    // ---------- 5. Onboarding wizard (5 steps) ----------
     await invitee.page.goto('/onboarding');
-    await expect(invitee.page.getByText('Company details')).toBeVisible();
+    await expect(invitee.page.getByText('Set up your workspace')).toBeVisible();
 
     // Step 1 — company name.
+    await expect(invitee.page.getByRole('heading', { name: 'Company details' })).toBeVisible();
     await invitee.page.getByLabel('Workspace name').fill(COMPANY);
     await invitee.page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(invitee.page.getByText('Saved.')).toBeVisible();
     await invitee.page.getByRole('button', { name: 'Next' }).click();
 
-    // Step 2 — upload a doc (synchronous ingest + embedding).
-    await expect(invitee.page.getByText('Connect your docs')).toBeVisible();
-    await invitee.page.locator('input[type="file"][name="files"]').setInputFiles(FIXTURE_DOC);
-    await invitee.page.getByRole('button', { name: 'Upload', exact: true }).click();
+    // Step 2 — docs + customers + extra docs on one step.
+    await expect(invitee.page.getByRole('heading', { name: 'Connect your docs' })).toBeVisible();
+    await invitee.page.locator('input[type="file"][name="files"]').first().setInputFiles(FIXTURE_DOC);
+    await invitee.page.getByRole('button', { name: 'Upload', exact: true }).first().click();
     await expect(invitee.page.getByText('Files ingested.')).toBeVisible({ timeout: 120_000 });
+    // Customers CSV (optional but exercised).
+    await invitee.page
+      .getByLabel('Customers CSV')
+      .fill('customer_ref,email,display_name,plan_name,subscription_status,amount_paid_cents\n' +
+        'cust_1,ada@example.com,Ada,pro,active,9900');
+    await invitee.page.getByRole('button', { name: 'Import', exact: true }).click();
+    await expect(invitee.page.locator('pre')).toContainText(/import/i, { timeout: 30_000 });
+    // Extra docs: skip.
     await invitee.page.getByRole('button', { name: 'Next' }).click();
 
     // Step 3 — policy test panel.
-    await expect(invitee.page.getByText('Your support policy')).toBeVisible();
+    await expect(invitee.page.getByRole('heading', { name: 'Your support policy' })).toBeVisible();
     await invitee.page.getByRole('button', { name: 'Test policy' }).click();
     await expect(invitee.page.locator('pre').last()).toContainText(/"(decision|outcome|allowed)"/i, {
       timeout: 30_000,
     });
     await invitee.page.getByRole('button', { name: 'Next' }).click();
 
-    // Step 4 — customers CSV (optional but exercised).
-    await expect(invitee.page.getByText('Customers (optional)')).toBeVisible();
-    await invitee.page
-      .getByLabel('Customers CSV')
-      .fill('customer_ref,email,display_name,plan_name,subscription_status\n' +
-        'cust_1,ada@example.com,Ada,pro,active');
-    await invitee.page.getByRole('button', { name: 'Import', exact: true }).click();
-    await expect(invitee.page.locator('pre')).toContainText(/import/i, { timeout: 30_000 });
-    await invitee.page.getByRole('button', { name: 'Next' }).click();
-
-    // Step 5 — extra docs: skip.
-    await invitee.page.getByRole('button', { name: 'Next' }).click();
-
-    // Step 6 — test chat with the real agent (live model).
-    await expect(invitee.page.getByText('Test chat')).toBeVisible();
+    // Step 4 — test chat with the real agent (live model).
+    await expect(invitee.page.getByRole('heading', { name: 'Test chat' })).toBeVisible();
     await invitee.page.getByLabel('Test message').fill('How do I reset my password?');
     await invitee.page.getByRole('button', { name: 'Send', exact: true }).click();
     const agentBubble = invitee.page
@@ -149,16 +156,13 @@ test.describe.serial('invite-only onboarding', () => {
     expect(agentReply.trim().length).toBeGreaterThan(10);
     await invitee.page.getByRole('button', { name: 'Next' }).click();
 
-    // Step 7 — channels: grab the widget public key from the snippet.
-    await expect(invitee.page.getByText('Channels')).toBeVisible();
-    const snippet = await invitee.page.locator('pre').innerText();
+    // Step 5 — channels + launch on one step: grab the widget public key.
+    await expect(invitee.page.getByRole('heading', { name: 'Channels' })).toBeVisible();
+    const snippet = await invitee.page.locator('pre').first().innerText();
     const keyMatch = snippet.match(/data-key="(wk_[A-Za-z0-9]+)"/);
     expect(keyMatch, 'widget snippet should contain a wk_ public key').not.toBeNull();
     const widgetKey = keyMatch![1]!;
-    await invitee.page.getByRole('button', { name: 'Next' }).click();
-
-    // Step 8 — launch.
-    await expect(invitee.page.getByText('Launch')).toBeVisible();
+    await expect(invitee.page.getByRole('heading', { name: 'Launch' })).toBeVisible();
     await invitee.page.getByRole('button', { name: 'Launch', exact: true }).click();
     await expect(invitee.page.getByText(/workspace is live/i)).toBeVisible({ timeout: 30_000 });
 
@@ -177,11 +181,15 @@ test.describe.serial('invite-only onboarding', () => {
 
     // The worker picks up the run_ticket job, the agent answers from the
     // uploaded doc, and the reply auto-sends back to the widget.
-    const widgetReply = widgetPage.locator('.sa-msg-agent').last();
+    // The widget shows a canned greeting bubble on open, so wait for the
+    // agent reply itself (a second .sa-msg-agent matching the answer).
+    const widgetReply = widgetPage
+      .locator('.sa-msg-agent')
+      .filter({ hasText: /password|reset|settings/i })
+      .last();
     await expect(widgetReply).toBeVisible({ timeout: 180_000 });
     const replyText = await widgetReply.innerText();
     expect(replyText.trim().length).toBeGreaterThan(10);
-    expect(replyText.toLowerCase()).toMatch(/password|reset|settings/i);
 
     await visitor.context.close();
     await admin.context.close();

@@ -41,10 +41,7 @@ const STEPS = [
   'Company',
   'Docs',
   'Policy',
-  'Customers',
-  'Extra docs',
   'Test chat',
-  'Channels',
   'Launch',
 ] as const;
 
@@ -86,8 +83,7 @@ export function OnboardingWizard(props: WizardProps) {
             (i === 0 && status.tenantName.trim().length > 0) ||
             (i === 1 && status.documentCount > 0) ||
             (i === 2 && status.hasActivePolicy) ||
-            (i === 3 && status.customerCount > 0) ||
-            (i === 7 && status.launchStatus === 'live');
+            (i === 4 && status.launchStatus === 'live');
           const active = i === step;
           return (
             <li key={label}>
@@ -112,24 +108,30 @@ export function OnboardingWizard(props: WizardProps) {
       </ol>
 
       {step === 0 ? <CompanyStep name={status.tenantName} canManage={props.canManage} onSaved={setStatus} /> : null}
-      {step === 1 ? <DocsStep kind="primary" canManage={props.canManage} onChanged={() => void onboardingStatusAction().then(s => s && setStatus(s))} /> : null}
+      {step === 1 ? (
+        <div className="space-y-6">
+          <DocsStep kind="primary" canManage={props.canManage} onChanged={() => void onboardingStatusAction().then(s => s && setStatus(s))} />
+          <CustomersStep canManage={props.canManage} count={status.customerCount} onChanged={() => void onboardingStatusAction().then(s => s && setStatus(s))} />
+          <DocsStep kind="extra" canManage={props.canManage} onChanged={() => void onboardingStatusAction().then(s => s && setStatus(s))} />
+        </div>
+      ) : null}
       {step === 2 ? (
         <PolicyStep
           activeRulesJson={props.activeRulesJson}
           activeVersion={props.activePolicyVersion}
         />
       ) : null}
-      {step === 3 ? <CustomersStep canManage={props.canManage} count={status.customerCount} onChanged={() => void onboardingStatusAction().then(s => s && setStatus(s))} /> : null}
-      {step === 4 ? <DocsStep kind="extra" canManage={props.canManage} onChanged={() => void onboardingStatusAction().then(s => s && setStatus(s))} /> : null}
-      {step === 5 ? <TestChatStep /> : null}
-      {step === 6 ? <ChannelsStep channel={props.channel} /> : null}
-      {step === 7 ? (
-        <LaunchStep
-          status={status}
-          requirementsMet={requirementsMet}
-          isOwner={props.isOwner}
-          onChanged={setStatus}
-        />
+      {step === 3 ? <TestChatStep /> : null}
+      {step === 4 ? (
+        <div className="space-y-6">
+          <ChannelsStep channel={props.channel} />
+          <LaunchStep
+            status={status}
+            requirementsMet={requirementsMet}
+            isOwner={props.isOwner}
+            onChanged={setStatus}
+          />
+        </div>
       ) : null}
 
       <div className="flex justify-between">

@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import type { CustomerListItem } from '@support-agent/db';
 import { updateCustomerAction } from '../actions.ts';
-import { formatDateTime } from '../../../lib/format.ts';
+import { formatDateTime, formatMoney } from '../../../lib/format.ts';
 
 const STATUSES = ['active', 'trialing', 'past_due', 'paused', 'cancelled'] as const;
 
@@ -41,7 +41,7 @@ export function CustomerRowEditor({
   if (editing) {
     return (
       <tr className="border-t border-line bg-bg/50">
-        <td colSpan={7} className="p-3">
+        <td colSpan={10} className="p-3">
           <div className="grid gap-2 text-xs sm:grid-cols-4">
             <label>
               Email
@@ -113,6 +113,13 @@ export function CustomerRowEditor({
       <td className="py-2 pr-3">{customer.displayName ?? '—'}</td>
       <td className="py-2 pr-3">{customer.planName ?? '—'}</td>
       <td className="py-2 pr-3">{customer.subscriptionStatus ?? '—'}</td>
+      <td className="py-2 pr-3 tabular-nums">
+        {customer.amountPaidCents === null ? '—' : formatMoney(customer.amountPaidCents)}
+      </td>
+      <td className="py-2 pr-3 tabular-nums">
+        {customer.daysSincePayment === null ? '—' : `${customer.daysSincePayment}d`}
+      </td>
+      <td className="py-2 pr-3 tabular-nums">{customer.priorRefundCount ?? '—'}</td>
       <td className="py-2 pr-3 text-xs text-muted">{formatDateTime(customer.updatedAt)}</td>
       {canManage ? (
         <td className="py-2 text-right">

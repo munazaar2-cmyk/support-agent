@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   ActionStatusSchema,
   ActionTypeSchema,
+  HardLimitCheckItemSchema,
+  hardLimitChecks,
   PolicyFactsSchema,
   TenantIdSchema,
   verifyProposal,
@@ -67,6 +69,8 @@ export const PendingApprovalItemSchema = z.object({
       priorRefundCount: z.number().int().nullable(),
     })
     .nullable(),
+  customerMessage: z.string().nullable(),
+  hardLimitChecks: z.array(HardLimitCheckItemSchema).nullable(),
 });
 export type PendingApprovalItem = z.infer<typeof PendingApprovalItemSchema>;
 
@@ -89,13 +93,18 @@ export async function listPendingApprovals(
       last_payment_at: string | Date | null;
       usage_level: string | null;
       prior_refund_count: number | null;
+      customer_message: string | null;
     }>(
       `SELECT a.id, a.tenant_id, a.ticket_id, a.type, a.params, a.amount_cents,
               a.reason, a.policy_line, a.status, a.approver, a.idempotency_key,
               a.created_at, a.updated_at,
               t.subject, t.customer_ref, c.display_name, c.plan_name,
               c.subscription_status, c.amount_paid_cents, c.last_payment_at,
-              c.usage_level, c.prior_refund_count
+              c.usage_level, c.prior_refund_count,
+              (SELECT m.body FROM app.messages m
+               WHERE m.tenant_id = t.tenant_id AND m.ticket_id = t.id
+                 AND m.role = 'customer'
+               ORDER BY m.created_at DESC LIMIT 1) AS customer_message
        FROM app.actions a
        JOIN app.tickets t ON t.id = a.ticket_id AND t.tenant_id = a.tenant_id
        LEFT JOIN app.customers c ON c.tenant_id = t.tenant_id AND c.customer_ref = t.customer_ref
@@ -113,9 +122,14 @@ export async function listPendingApprovals(
       subject: string;
       customer_ref: string;
       display_name: string | null;
+      customer_message: string | null;
     }>(
       `SELECT o.id, o.ticket_id, o.channel, o.body, o.status, o.created_at,
-              t.subject, t.customer_ref, c.display_name
+              t.subject, t.customer_ref, c.display_name,
+              (SELECT m.body FROM app.messages m
+               WHERE m.tenant_id = t.tenant_id AND m.ticket_id = t.id
+                 AND m.role = 'customer'
+               ORDER BY m.created_at DESC LIMIT 1) AS customer_message
        FROM app.outbound_messages o
        JOIN app.tickets t ON t.id = o.ticket_id AND t.tenant_id = o.tenant_id
        LEFT JOIN app.customers c ON c.tenant_id = t.tenant_id AND c.customer_ref = t.customer_ref
@@ -162,6 +176,21 @@ export async function listPendingApprovals(
                   priorRefundCount: row.prior_refund_count,
                 }
               : null,
+          customerMessage: row.customer_message,
+          hardLimitChecks:
+            parsed.type !== null &&
+            row.subscription_status !== null &&
+            row.amount_paid_cents !== null &&
+            row.prior_refund_count !== null
+              ? hardLimitChecks(
+                  {
+                    subscriptionStatus: row.subscription_status,
+                    amountPaidCents: row.amount_paid_cents,
+                    priorRefundCount: row.prior_refund_count,
+                  },
+                  { actionType: parsed.type, amountCents: parsed.amount_cents },
+                )
+              : null,
         }),
       );
     }
@@ -184,11 +213,48 @@ export async function listPendingApprovals(
           status: row.status,
           createdAt: toIso(row.created_at),
           customerFacts: null,
+          customerMessage: row.customer_message,
+          hardLimitChecks: null,
         }),
       );
     }
     items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     return items;
+  });
+}
+
+export interface PendingReply {
+  id: string;
+  body: string;
+  channel: string;
+  createdAt: string;
+}
+
+export async function listPendingRepliesForTicket(
+  tenantId: string,
+  ticketId: string,
+): Promise<PendingReply[]> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  const validTicket = z.string().uuid().parse(ticketId);
+  return withTenant(validTenant, async client => {
+    const result = await client.query<{
+      id: string;
+      body: string;
+      channel: string;
+      created_at: string | Date;
+    }>(
+      `SELECT id, body, channel, created_at
+       FROM app.outbound_messages
+       WHERE tenant_id = $1 AND ticket_id = $2 AND status = 'pending_approval'
+       ORDER BY created_at`,
+      [validTenant, validTicket],
+    );
+    return result.rows.map(row => ({
+      id: row.id,
+      body: row.body,
+      channel: row.channel,
+      createdAt: toIso(row.created_at),
+    }));
   });
 }
 

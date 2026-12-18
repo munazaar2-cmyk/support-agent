@@ -224,6 +224,25 @@ export async function acceptInvite(tokenHash: string, userId: string): Promise<s
   });
 }
 
+/**
+ * Invite acceptance that creates the Supabase auth user itself (bcrypt via
+ * pgcrypto) instead of signUp, so it never depends on the mailer or the
+ * "Confirm email" setting. Only a valid unused invite can reach it; the
+ * account email always comes from the invite row.
+ */
+export async function acceptInviteWithPassword(
+  tokenHash: string,
+  password: string,
+): Promise<string> {
+  return withSystemClient(async client => {
+    const result = await client.query<{ accept_invite_with_password: string }>(
+      'SELECT app.accept_invite_with_password($1, $2) AS accept_invite_with_password',
+      [z.string().regex(/^[0-9a-f]{64}$/).parse(tokenHash), z.string().min(8).max(200).parse(password)],
+    );
+    return TenantIdSchema.parse(result.rows[0]?.accept_invite_with_password);
+  });
+}
+
 export type LaunchStatus = 'draft' | 'live';
 export const LaunchStatusSchema = z.enum(['draft', 'live']);
 
@@ -254,14 +273,15 @@ export async function setTenantLaunchStatus(
 
 export interface TenantProfile {
   name: string;
+  website: string;
   launchStatus: LaunchStatus;
 }
 
 export async function getTenantProfile(tenantId: string): Promise<TenantProfile> {
   const id = TenantIdSchema.parse(tenantId);
   return withTenant(id, async client => {
-    const result = await client.query<{ name: string; launch_status: string }>(
-      'SELECT name, launch_status FROM app.tenants WHERE id = $1',
+    const result = await client.query<{ name: string; website: string; launch_status: string }>(
+      'SELECT name, website, launch_status FROM app.tenants WHERE id = $1',
       [id],
     );
     const row = result.rows[0];
@@ -270,6 +290,7 @@ export async function getTenantProfile(tenantId: string): Promise<TenantProfile>
     }
     return {
       name: row.name,
+      website: row.website,
       launchStatus: LaunchStatusSchema.parse(row.launch_status),
     };
   });
@@ -282,6 +303,18 @@ export async function updateTenantName(tenantId: string, name: string): Promise<
   return withTenant(id, async client => {
     const result = await client.query(
       'UPDATE app.tenants SET name = $2 WHERE id = $1',
+      [id, trimmed],
+    );
+    return (result.rowCount ?? 0) > 0;
+  });
+}
+
+export async function updateTenantWebsite(tenantId: string, website: string): Promise<boolean> {
+  const id = TenantIdSchema.parse(tenantId);
+  const trimmed = z.string().trim().max(500).parse(website);
+  return withTenant(id, async client => {
+    const result = await client.query(
+      'UPDATE app.tenants SET website = $2 WHERE id = $1',
       [id, trimmed],
     );
     return (result.rowCount ?? 0) > 0;

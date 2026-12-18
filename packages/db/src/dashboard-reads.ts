@@ -7,7 +7,7 @@ import {
   TenantIdSchema,
 } from '@support-agent/core';
 import { withTenant } from './pool.ts';
-import { getTenantChannelConfig, type TenantChannelConfig } from './channels.ts';
+import { createOutboundMessage, enqueueJob, getTenantChannelConfig, type TenantChannelConfig } from './channels.ts';
 
 const iso = z.union([z.string(), z.date()]);
 function toIso(value: string | Date): string {
@@ -194,6 +194,15 @@ export interface TicketDetail {
   messages: TicketMessage[];
   actions: TicketAction[];
   runs: RunSummary[];
+  customerFacts: {
+    displayName: string | null;
+    planName: string | null;
+    subscriptionStatus: string | null;
+    amountPaidCents: number | null;
+    lastPaymentAt: string | null;
+    usageLevel: string | null;
+    priorRefundCount: number | null;
+  } | null;
 }
 
 const DetailTicketRowSchema = TicketRowSchema.extend({ resolved_at: iso.nullable() });
@@ -246,6 +255,22 @@ export async function getTicketDetail(
        WHERE tenant_id = $1 AND ticket_id = $2 ORDER BY created_at`,
       [validTenant, validTicket],
     );
+
+    const customerResult = await client.query<{
+      display_name: string | null;
+      plan_name: string | null;
+      subscription_status: string | null;
+      amount_paid_cents: number | null;
+      last_payment_at: string | Date | null;
+      usage_level: string | null;
+      prior_refund_count: number | null;
+    }>(
+      `SELECT display_name, plan_name, subscription_status, amount_paid_cents,
+              last_payment_at, usage_level, prior_refund_count
+       FROM app.customers WHERE tenant_id = $1 AND customer_ref = $2`,
+      [validTenant, row.customer_ref],
+    );
+    const cf = customerResult.rows[0];
 
     const runs = await client.query<{
       id: string;
@@ -309,6 +334,22 @@ export async function getTicketDetail(
           createdAt: toIso(r.created_at),
         }),
       ),
+      customerFacts: cf
+        ? {
+            displayName: cf.display_name,
+            planName: cf.plan_name,
+            subscriptionStatus: cf.subscription_status,
+            amountPaidCents: cf.amount_paid_cents,
+            lastPaymentAt:
+              cf.last_payment_at === null
+                ? null
+                : cf.last_payment_at instanceof Date
+                  ? cf.last_payment_at.toISOString()
+                  : cf.last_payment_at,
+            usageLevel: cf.usage_level,
+            priorRefundCount: cf.prior_refund_count,
+          }
+        : null,
     };
   });
 }
@@ -426,6 +467,44 @@ export async function appendManualReply(
     );
     return result.rows[0]?.id ?? null;
   });
+}
+
+export async function queueHumanReply(
+  tenantId: string,
+  ticketId: string,
+  body: string,
+  actorEmail: string,
+): Promise<{ ok: true; outboundId: string } | { ok: false; message: string }> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  const validTicket = z.string().uuid().parse(ticketId);
+  const text = z.string().trim().min(1).max(10000).parse(body);
+  const email = z.string().email().parse(actorEmail);
+  const ticket = await withTenant(validTenant, async client => {
+    const result = await client.query<{ channel: string; customer_email: string }>(
+      `SELECT channel, customer_email FROM app.tickets WHERE id = $1 AND tenant_id = $2`,
+      [validTicket, validTenant],
+    );
+    return result.rows[0] ?? null;
+  });
+  if (!ticket) return { ok: false, message: 'Ticket not found.' };
+  const channel = ticket.channel === 'email' ? 'email' : 'widget';
+  const outbound = await createOutboundMessage({
+    tenantId: validTenant,
+    ticketId: validTicket,
+    channel,
+    toAddress: channel === 'email' ? ticket.customer_email : null,
+    body: text,
+    status: 'approved',
+  });
+  await enqueueJob(validTenant, 'send_message', { outboundMessageId: outbound.id });
+  await withTenant(validTenant, async client => {
+    await client.query(
+      `INSERT INTO app.audit_log (tenant_id, ticket_id, actor, event, reason)
+       VALUES ($1, $2, $3, 'human_reply_sent', 'reply sent by team member via dashboard')`,
+      [validTenant, validTicket, `human:${email}`],
+    );
+  });
+  return { ok: true, outboundId: outbound.id };
 }
 
 // --- Actions (action log) ---
@@ -602,11 +681,16 @@ export async function exportAuditCsv(
   const entries = await listAuditLog(tenantId, { ...options, limit: 10_000 });
   const header = 'created_at,ticket_id,action_id,actor,event,reason';
   const esc = (v: string | null) => {
-    const s = v ?? '';
+    let s = v ?? '';
+    // Neutralize spreadsheet formula injection: cells opening with =, +, -, @,
+    // tab or CR are prefixed with a single quote.
+    if (/^[=+\-@\t\r]/.test(s)) {
+      s = `'${s}`;
+    }
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = entries.map(e =>
-    [e.createdAt, e.ticketId ?? '', e.actionId ?? '', e.actor, e.event, esc(e.reason)]
+    [e.createdAt, e.ticketId ?? '', e.actionId ?? '', e.actor, e.event, e.reason ?? '']
       .map(v => esc(String(v)))
       .join(','),
   );
@@ -790,6 +874,54 @@ export async function listDocuments(tenantId: string): Promise<DocumentSummary[]
   });
 }
 
+export const IngestJobSummarySchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['queued', 'running', 'done', 'failed']),
+  urls: z.array(z.string()),
+  docKind: z.string().nullable(),
+  lastError: z.string().nullable(),
+  createdAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+export type IngestJobSummary = z.infer<typeof IngestJobSummarySchema>;
+
+export async function listRecentIngestJobs(
+  tenantId: string,
+  limit = 10,
+): Promise<IngestJobSummary[]> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  return withTenant(validTenant, async client => {
+    const result = await client.query<{
+      id: string;
+      status: 'queued' | 'running' | 'done' | 'failed';
+      payload: { urls?: unknown; kind?: unknown };
+      last_error: string | null;
+      created_at: string | Date;
+      finished_at: string | Date | null;
+    }>(
+      `SELECT id, status, payload, last_error, created_at, finished_at
+       FROM app.jobs
+       WHERE tenant_id = $1 AND kind = 'ingest_docs'
+       ORDER BY created_at DESC
+       LIMIT $2`,
+      [validTenant, limit],
+    );
+    return result.rows.map(r =>
+      IngestJobSummarySchema.parse({
+        id: r.id,
+        status: r.status,
+        urls: Array.isArray(r.payload.urls)
+          ? r.payload.urls.filter((u): u is string => typeof u === 'string')
+          : [],
+        docKind: typeof r.payload.kind === 'string' ? r.payload.kind : null,
+        lastError: r.last_error,
+        createdAt: toIso(r.created_at),
+        finishedAt: r.finished_at === null ? null : toIso(r.finished_at),
+      }),
+    );
+  });
+}
+
 // --- Customers ---
 
 export const CustomerListItemSchema = z.object({
@@ -799,6 +931,10 @@ export const CustomerListItemSchema = z.object({
   displayName: z.string().nullable(),
   planName: z.string().nullable(),
   subscriptionStatus: z.string().nullable(),
+  amountPaidCents: z.number().int().nullable(),
+  lastPaymentAt: z.string().nullable(),
+  daysSincePayment: z.number().int().nullable(),
+  priorRefundCount: z.number().int().nullable(),
   updatedAt: z.string(),
 });
 export type CustomerListItem = z.infer<typeof CustomerListItemSchema>;
@@ -818,9 +954,13 @@ export async function listCustomers(
       display_name: string | null;
       plan_name: string | null;
       subscription_status: string | null;
+      amount_paid_cents: number | null;
+      last_payment_at: string | Date | null;
+      prior_refund_count: number | null;
       updated_at: string | Date;
     }>(
-      `SELECT id, customer_ref, email, display_name, plan_name, subscription_status, updated_at
+      `SELECT id, customer_ref, email, display_name, plan_name, subscription_status,
+              amount_paid_cents, last_payment_at, prior_refund_count, updated_at
        FROM app.customers
        WHERE tenant_id = $1
          AND ($2::text IS NULL OR customer_ref ILIKE '%' || $2 || '%'
@@ -837,6 +977,27 @@ export async function listCustomers(
         displayName: r.display_name,
         planName: r.plan_name,
         subscriptionStatus: r.subscription_status,
+        amountPaidCents: r.amount_paid_cents,
+        lastPaymentAt:
+          r.last_payment_at === null
+            ? null
+            : r.last_payment_at instanceof Date
+              ? r.last_payment_at.toISOString()
+              : r.last_payment_at,
+        daysSincePayment:
+          r.last_payment_at === null
+            ? null
+            : Math.max(
+                0,
+                Math.floor(
+                  (Date.now() -
+                    (r.last_payment_at instanceof Date
+                      ? r.last_payment_at.getTime()
+                      : new Date(r.last_payment_at).getTime())) /
+                    86_400_000,
+                ),
+              ),
+        priorRefundCount: r.prior_refund_count,
         updatedAt: toIso(r.updated_at),
       }),
     );
@@ -859,6 +1020,9 @@ export interface ChannelDashboardView {
   handoffAcknowledgement: boolean;
   emailIdentityAllowsActions: boolean;
   dailyCostCapMicro: number | null;
+  widgetThemeColor: string | null;
+  widgetTitle: string | null;
+  widgetWelcomeMessage: string | null;
 }
 
 export async function getChannelDashboard(
@@ -898,6 +1062,9 @@ export async function getChannelDashboard(
         handoffAcknowledgement: false,
         emailIdentityAllowsActions: false,
         dailyCostCapMicro: null,
+        widgetThemeColor: null,
+        widgetTitle: null,
+        widgetWelcomeMessage: null,
       };
     }
     return {
@@ -914,6 +1081,9 @@ export async function getChannelDashboard(
       handoffAcknowledgement: config.handoffAcknowledgement,
       emailIdentityAllowsActions: config.emailIdentityAllowsActions,
       dailyCostCapMicro: config.dailyCostCapMicro,
+      widgetThemeColor: config.widgetThemeColor,
+      widgetTitle: config.widgetTitle,
+      widgetWelcomeMessage: config.widgetWelcomeMessage,
     };
   });
 }
@@ -928,6 +1098,10 @@ export interface ChannelSettingsUpdate {
   autoSendMinConfidence?: number;
   handoffAcknowledgement?: boolean;
   emailIdentityAllowsActions?: boolean;
+  dailyCostCapMicro?: number | null;
+  widgetThemeColor?: string | null;
+  widgetTitle?: string | null;
+  widgetWelcomeMessage?: string | null;
 }
 
 export async function updateChannelSettings(
@@ -946,6 +1120,10 @@ export async function updateChannelSettings(
       autoSendMinConfidence: z.number().min(0).max(1).optional(),
       handoffAcknowledgement: z.boolean().optional(),
       emailIdentityAllowsActions: z.boolean().optional(),
+      dailyCostCapMicro: z.number().int().positive().nullable().optional(),
+      widgetThemeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
+      widgetTitle: z.string().min(1).max(60).nullable().optional(),
+      widgetWelcomeMessage: z.string().min(1).max(300).nullable().optional(),
     })
     .parse(update);
   return withTenant(validTenant, async client => {
@@ -978,6 +1156,25 @@ export async function updateChannelSettings(
     if (parsed.emailIdentityAllowsActions !== undefined) {
       settings.email_identity_allows_actions = parsed.emailIdentityAllowsActions;
     }
+    if (parsed.dailyCostCapMicro !== undefined) {
+      if (parsed.dailyCostCapMicro === null) {
+        delete settings.daily_cost_cap_micro_dollars;
+      } else {
+        settings.daily_cost_cap_micro_dollars = parsed.dailyCostCapMicro;
+      }
+    }
+    if (parsed.widgetThemeColor !== undefined) {
+      if (parsed.widgetThemeColor === null) delete settings.widget_theme_color;
+      else settings.widget_theme_color = parsed.widgetThemeColor;
+    }
+    if (parsed.widgetTitle !== undefined) {
+      if (parsed.widgetTitle === null) delete settings.widget_title;
+      else settings.widget_title = parsed.widgetTitle;
+    }
+    if (parsed.widgetWelcomeMessage !== undefined) {
+      if (parsed.widgetWelcomeMessage === null) delete settings.widget_welcome_message;
+      else settings.widget_welcome_message = parsed.widgetWelcomeMessage;
+    }
     await client.query(
       `UPDATE app.tenant_channels SET
          allowed_origins = $2,
@@ -1002,5 +1199,120 @@ export async function updateChannelSettings(
   });
 }
 
+export async function deleteDocument(
+  tenantId: string,
+  documentId: string,
+): Promise<boolean> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  const validDoc = z.string().uuid().parse(documentId);
+  return withTenant(validTenant, async client => {
+    await client.query('DELETE FROM app.chunks WHERE tenant_id = $1 AND document_id = $2', [
+      validTenant,
+      validDoc,
+    ]);
+    const result = await client.query('DELETE FROM app.documents WHERE id = $1 AND tenant_id = $2', [
+      validDoc,
+      validTenant,
+    ]);
+    return (result.rowCount ?? 0) > 0;
+  });
+}
+
+export async function reingestDocumentUrl(
+  tenantId: string,
+  documentId: string,
+): Promise<{ ok: true; url: string } | { ok: false; message: string }> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  const validDoc = z.string().uuid().parse(documentId);
+  const doc = await withTenant(validTenant, async client => {
+    const result = await client.query<{ source: string; url_or_path: string; kind: string }>(
+      `SELECT source, url_or_path, kind FROM app.documents WHERE id = $1 AND tenant_id = $2`,
+      [validDoc, validTenant],
+    );
+    return result.rows[0] ?? null;
+  });
+  if (!doc) return { ok: false, message: 'Document not found.' };
+  if (doc.source !== 'url') {
+    return { ok: false, message: 'Only web documents can be re-ingested — re-upload the file instead.' };
+  }
+  await enqueueJob(validTenant, 'ingest_docs', {
+    urls: [doc.url_or_path],
+    kind: doc.kind === 'extra' ? 'extra' : 'primary',
+  });
+  return { ok: true, url: doc.url_or_path };
+}
+
 export { getTenantChannelConfig };
 export type { TenantChannelConfig };
+
+export interface TodayOverview {
+  ticketsHandled: number;
+  answeredAutomatically: number;
+  handedToHuman: number;
+  avgResponseMs: number | null;
+  spendMicroToday: number;
+  failedJobsToday: number;
+  widgetSeen: boolean;
+  workerLastSeenAt: string | null;
+}
+
+export async function getTodayOverview(tenantId: string): Promise<TodayOverview> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  return withTenant(validTenant, async client => {
+    const runs = await client.query<{
+      status: string;
+      n: string;
+      avg_ms: string | null;
+      spend: string | null;
+    }>(
+      `SELECT status, count(*) AS n,
+              avg(latency_ms) AS avg_ms,
+              sum(cost_micro_dollars) AS spend
+       FROM app.runs
+       WHERE created_at >= date_trunc('day', now())
+       GROUP BY status`,
+    );
+    let answered = 0;
+    let handed = 0;
+    let avgSum = 0;
+    let avgCount = 0;
+    let spend = 0;
+    for (const r of runs.rows) {
+      const n = Number(r.n);
+      spend += Number(r.spend ?? 0);
+      if (r.status === 'completed') answered += n;
+      if (r.status === 'handed_off') handed += n;
+      if (r.avg_ms !== null) {
+        avgSum += Number(r.avg_ms) * n;
+        avgCount += n;
+      }
+    }
+    const handled = await client.query<{ n: string }>(
+      `SELECT count(DISTINCT ticket_id) AS n FROM app.runs
+       WHERE created_at >= date_trunc('day', now())`,
+    );
+    const failed = await client.query<{ n: string }>(
+      `SELECT count(*) AS n FROM app.jobs
+       WHERE status = 'failed' AND finished_at >= date_trunc('day', now())`,
+    );
+    const widget = await client.query<{ n: string }>(
+      `SELECT count(*) AS n FROM app.tickets WHERE channel = 'widget'`,
+    );
+    const worker = await client.query<{ last: string | null }>(
+      `SELECT NULLIF(max(GREATEST(COALESCE(locked_at, 'epoch'::timestamptz),
+                          COALESCE(finished_at, 'epoch'::timestamptz))),
+                    'epoch'::timestamptz) AS last
+       FROM app.jobs`,
+    );
+    return {
+      ticketsHandled: Number(handled.rows[0]?.n ?? 0),
+      answeredAutomatically: answered,
+      handedToHuman: handed,
+      avgResponseMs: avgCount > 0 ? Math.round(avgSum / avgCount) : null,
+      spendMicroToday: spend,
+      failedJobsToday: Number(failed.rows[0]?.n ?? 0),
+      widgetSeen: Number(widget.rows[0]?.n ?? 0) > 0,
+      workerLastSeenAt: worker.rows[0]?.last ?? null,
+    };
+  });
+}

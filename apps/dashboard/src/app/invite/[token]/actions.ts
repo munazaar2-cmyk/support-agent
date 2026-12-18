@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { RateLimiter } from '@support-agent/core';
 import {
-  acceptInvite,
+  acceptInviteWithPassword,
   getInviteByTokenHash,
   hashInviteToken,
 } from '@support-agent/db';
@@ -53,21 +53,20 @@ export async function acceptInviteAction(
   }
 
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.signUp({
-    email: invite.email,
-    password: password.data,
-  });
-  const userId = data.user?.id ?? null;
-  if (error || !userId) {
-    return {
-      ok: false,
-      error:
-        'Could not create the account. If you already have one, sign in instead — or ask for a new invite.',
-    };
-  }
-
   try {
-    await acceptInvite(tokenHash, userId);
+    // Creates the auth user inside the DB function (no confirmation email),
+    // then establishes the browser session with a normal password grant.
+    await acceptInviteWithPassword(tokenHash, password.data);
+    const { error: signInError } = await supabase.auth.signInWithPassword({
+      email: invite.email,
+      password: password.data,
+    });
+    if (signInError) {
+      return {
+        ok: false,
+        error: 'Account created — sign in with your new password to continue.',
+      };
+    }
   } catch {
     return {
       ok: false,

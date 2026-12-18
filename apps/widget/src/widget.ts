@@ -16,6 +16,11 @@ interface SessionResponse {
   sessionToken: string;
   expiresAt: number;
   verified: boolean;
+  widget?: {
+    title: string | null;
+    welcomeMessage: string | null;
+    themeColor: string | null;
+  } | null;
 }
 
 interface PollResponse {
@@ -115,7 +120,7 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
     :host { all: initial; }
     .sa-launcher { position: fixed; right: 20px; bottom: 20px; z-index: 2147483000;
       width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer;
-      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      background: linear-gradient(135deg, var(--sa-primary, #4f46e5), var(--sa-primary-2, #7c3aed));
       box-shadow: 0 6px 20px rgba(79,70,229,.4); transition: transform .15s ease, box-shadow .15s ease; }
     .sa-launcher:hover { transform: scale(1.06); box-shadow: 0 8px 24px rgba(79,70,229,.5); }
     .sa-launcher:active { transform: scale(.97); }
@@ -131,7 +136,7 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
       font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 14px; }
     .sa-hidden { display: none !important; }
     .sa-header { display: flex; align-items: center; gap: 10px; padding: 12px 14px;
-      background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff; }
+      background: linear-gradient(135deg, var(--sa-primary, #4f46e5), var(--sa-primary-2, #7c3aed)); color: #fff; }
     .sa-avatar { width: 34px; height: 34px; border-radius: 50%; flex: none;
       background: rgba(255,255,255,.2); display: flex; align-items: center; justify-content: center;
       font-weight: 700; font-size: 15px; }
@@ -145,7 +150,7 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
       background: #f8fafc; }
     .sa-msg { max-width: 82%; padding: 9px 13px; border-radius: 16px; white-space: pre-wrap;
       word-break: break-word; line-height: 1.45; box-shadow: 0 1px 2px rgba(15,23,42,.06); }
-    .sa-msg-customer { align-self: flex-end; background: linear-gradient(135deg, #4f46e5, #6366f1);
+    .sa-msg-customer { align-self: flex-end; background: linear-gradient(135deg, var(--sa-primary, #4f46e5), var(--sa-primary-2, #6366f1));
       color: #fff; border-bottom-right-radius: 4px; }
     .sa-msg-agent { align-self: flex-start; background: #fff; color: #111827;
       border: 1px solid #e5e7eb; border-bottom-left-radius: 4px; }
@@ -158,9 +163,9 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
     .sa-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #e5e7eb; background: #fff; }
     .sa-input { flex: 1; border: 1px solid #d1d5db; border-radius: 999px; padding: 9px 14px;
       font-size: 14px; outline: none; transition: border-color .15s ease, box-shadow .15s ease; }
-    .sa-input:focus { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,.15); }
+    .sa-input:focus { border-color: var(--sa-primary, #6366f1); box-shadow: 0 0 0 3px rgba(99,102,241,.15); }
     .sa-send { border: 0; border-radius: 50%; width: 38px; height: 38px; flex: none; cursor: pointer;
-      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      background: linear-gradient(135deg, var(--sa-primary, #4f46e5), var(--sa-primary-2, #7c3aed));
       box-shadow: 0 2px 8px rgba(79,70,229,.35); transition: transform .12s ease; }
     .sa-send:hover { transform: scale(1.06); }
     .sa-send:disabled { opacity: .5; cursor: default; transform: none; }
@@ -245,12 +250,13 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
   let lastActivityAt = now();
   let sending = false;
 
-  function appendBubble(kind: 'customer' | 'agent' | 'status' | 'error', text: string): void {
+  function appendBubble(kind: 'customer' | 'agent' | 'status' | 'error', text: string): HTMLElement {
     const el = doc.createElement('div');
     el.className = kind === 'customer' || kind === 'agent' ? `sa-msg sa-msg-${kind}` : `sa-${kind}`;
     el.textContent = text;
     log.appendChild(el);
     log.scrollTop = log.scrollHeight;
+    return el;
   }
 
   function setStatus(text: string): void {
@@ -301,6 +307,8 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
         }
         const data = await response.json() as SessionResponse;
         sessionToken = data.sessionToken;
+        widgetConfig = data.widget ?? null;
+        applyWidgetConfig();
       })();
       sessionReady.catch(() => {
         sessionReady = null;
@@ -365,6 +373,39 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
   }
 
   let welcomed = false;
+  let welcomeBubble: HTMLElement | null = null;
+  let widgetConfig: NonNullable<SessionResponse['widget']> | null = null;
+  let welcomeText: string | null = null;
+
+  function shadeColor(hex: string, amount: number): string {
+    const n = parseInt(hex.slice(1), 16);
+    const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+    const r = clamp(((n >> 16) & 0xff) + amount);
+    const g = clamp(((n >> 8) & 0xff) + amount);
+    const b = clamp((n & 0xff) + amount);
+    return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+  }
+
+  function applyWidgetConfig(): void {
+    const cfg = widgetConfig;
+    if (!cfg) {
+      return;
+    }
+    if (cfg.themeColor && /^#[0-9a-fA-F]{6}$/.test(cfg.themeColor)) {
+      host.style.setProperty('--sa-primary', cfg.themeColor);
+      host.style.setProperty('--sa-primary-2', shadeColor(cfg.themeColor, -24));
+    }
+    if (cfg.title && cfg.title.trim().length > 0) {
+      headerTitle.textContent = cfg.title.trim();
+      avatar.textContent = cfg.title.trim().charAt(0).toUpperCase();
+    }
+    if (cfg.welcomeMessage && cfg.welcomeMessage.trim().length > 0) {
+      welcomeText = cfg.welcomeMessage.trim();
+      if (welcomeBubble) {
+        welcomeBubble.textContent = welcomeText;
+      }
+    }
+  }
 
   function openPanel(): void {
     panelOpen = true;
@@ -375,7 +416,7 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
     input.focus();
     if (!welcomed) {
       welcomed = true;
-      appendBubble('agent', 'Hi there! How can we help you today?');
+      welcomeBubble = appendBubble('agent', welcomeText ?? 'Hi there! How can we help you today?');
     }
     void ensureSession().then(ok => {
       if (ok) {
@@ -444,6 +485,10 @@ export function initSupportWidget(options: WidgetOptions = {}): void {
       }
     })();
   });
+
+  // Warm the session in the background so branding (title, color, welcome
+  // message) is applied before the visitor opens the chat.
+  void ensureSession();
 }
 
 // Auto-boot when loaded as a classic script with a data-key attribute.

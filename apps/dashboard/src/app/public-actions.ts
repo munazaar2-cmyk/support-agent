@@ -18,8 +18,10 @@ const AccessRequestSchema = z.object({
 });
 
 const ipLimiter = new RateLimiter({
-  limitPerWindow: 5,
-  writeLimitPerWindow: 5,
+  // Offices/NAT share one IP; 5/hour was exhausted by a few e2e runs and
+  // would block real evaluators. Still tight enough to blunt spam.
+  limitPerWindow: 20,
+  writeLimitPerWindow: 20,
   windowMs: 60 * 60 * 1000,
 });
 const emailLimiter = new RateLimiter({
@@ -80,7 +82,13 @@ export async function submitAccessRequestAction(
       currentTool: input.currentTool,
       message: input.message,
     });
-  } catch {
+  } catch (error) {
+    // Log enough to diagnose (pg errors never include the password) while the
+    // visitor still sees a generic message.
+    console.error(
+      'submitAccessRequest failed:',
+      error instanceof Error ? `${error.name}: ${error.message}` : error,
+    );
     return { ok: false, error: 'Something went wrong. Please try again.' };
   }
   return SUCCESS;

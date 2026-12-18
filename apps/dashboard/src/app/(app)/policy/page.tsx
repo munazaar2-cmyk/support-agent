@@ -1,10 +1,10 @@
-import { listPolicies, getPolicyRules, loadActivePolicy } from '@support-agent/db';
+import { listPolicies, getPolicyRules, listCustomers, loadActivePolicy } from '@support-agent/db';
 import { requireSession } from '../../../lib/auth.ts';
 import { Badge, Card, EmptyState, PageHeader } from '../../../components/ui.tsx';
 import { formatDateTime } from '../../../lib/format.ts';
 import { PolicyEditor } from './policy-editor.tsx';
 import { PolicyTestPanel } from './policy-test.tsx';
-import { activatePolicyFormAction } from '../actions.ts';
+import { activatePolicyFormAction, restorePolicyVersionFormAction } from '../actions.ts';
 import { DEFAULT_POLICY_LINES } from '@support-agent/core';
 
 export default async function PolicyPage({
@@ -18,9 +18,10 @@ export default async function PolicyPage({
   const canEdit = ctx.role === 'admin' || ctx.role === 'owner';
   const canActivate = ctx.role === 'owner';
 
-  const [policies, active] = await Promise.all([
+  const [policies, active, customers] = await Promise.all([
     listPolicies(ctx.tenantId),
     loadActivePolicy(ctx.tenantId),
+    listCustomers(ctx.tenantId, { limit: 200 }),
   ]);
   const viewed = viewId ? policies.find(p => p.id === viewId) : null;
   const shown = viewed ?? policies.find(p => p.status === 'active') ?? policies[0] ?? null;
@@ -44,7 +45,7 @@ export default async function PolicyPage({
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <Card>
             <h2 className="mb-3 text-sm font-semibold">
               {shown ? `Policy v${shown.version} (${shown.status})` : 'No policy'}
@@ -84,6 +85,7 @@ export default async function PolicyPage({
 
           <Card>
             <h2 className="mb-2 text-sm font-semibold">Versions</h2>
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted">
@@ -91,6 +93,7 @@ export default async function PolicyPage({
                   <th>Status</th>
                   <th>Rules</th>
                   <th>Updated</th>
+                  {canEdit ? <th /> : null}
                 </tr>
               </thead>
               <tbody>
@@ -104,14 +107,31 @@ export default async function PolicyPage({
                     <td>{p.status}</td>
                     <td>{p.ruleCount}</td>
                     <td className="text-muted">{formatDateTime(p.updatedAt)}</td>
+                    {canEdit ? (
+                      <td className="py-1 text-right">
+                        {p.status !== 'draft' ? (
+                          <form action={restorePolicyVersionFormAction}>
+                            <input type="hidden" name="policyId" value={p.id} />
+                            <button
+                              type="submit"
+                              className="rounded border border-line px-2 py-0.5 text-xs hover:bg-bg"
+                              title="Copy this version's rules into a new draft"
+                            >
+                              Restore as draft
+                            </button>
+                          </form>
+                        ) : null}
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
           </Card>
         </div>
 
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {active ? (
             <Card>
               <h2 className="mb-2 text-sm font-semibold">Active policy lines</h2>
@@ -127,7 +147,16 @@ export default async function PolicyPage({
           {canEdit ? (
             <>
               <PolicyEditor initialRules={rules} />
-              <PolicyTestPanel />
+              <PolicyTestPanel
+                customers={customers.map(c => ({
+                  customerRef: c.customerRef,
+                  label:
+                    c.email ??
+                    c.displayName ??
+                    c.customerRef,
+                }))}
+                policies={policies.map(p => ({ id: p.id, version: p.version, status: p.status }))}
+              />
             </>
           ) : (
             <Card>

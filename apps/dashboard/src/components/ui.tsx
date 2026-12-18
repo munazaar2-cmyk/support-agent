@@ -1,8 +1,14 @@
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 
-export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+export function Card({
+  children,
+  className = '',
+  ...rest
+}: { children: ReactNode; className?: string } & Omit<ComponentProps<'div'>, 'children' | 'className'>) {
   return (
-    <div className={`rounded-xl border border-line bg-card p-4 shadow-sm ${className}`}>{children}</div>
+    <div className={`rounded-xl border border-line bg-card p-4 shadow-sm ${className}`} {...rest}>
+      {children}
+    </div>
   );
 }
 
@@ -30,7 +36,10 @@ export function statusTone(status: string): keyof typeof badgeTones {
     case 'sent':
     case 'active':
     case 'completed':
+    case 'done':
       return 'green';
+    case 'queued':
+      return 'blue';
     case 'proposed':
     case 'pending_approval':
     case 'waiting_approval':
@@ -50,8 +59,8 @@ export function statusTone(status: string): keyof typeof badgeTones {
 export function PageHeader({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <div className="mb-6">
-      <h1 className="text-2xl font-semibold">{title}</h1>
-      {subtitle ? <p className="mt-1 text-sm text-muted">{subtitle}</p> : null}
+      <h1 className="text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1>
+      {subtitle ? <p className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">{subtitle}</p> : null}
     </div>
   );
 }

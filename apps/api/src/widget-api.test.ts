@@ -411,4 +411,20 @@ describe('GET /v1/widget/messages', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ messages: [], state: 'idle' });
   });
+
+  it('allows same-origin polls that carry no Origin header', async () => {
+    // Browsers omit Origin on same-origin GET requests (e.g. the widget
+    // served from the API origin itself); cross-origin calls always send it.
+    const { app } = buildApp();
+    const sessionRes = await request(app)
+      .post('/v1/widget/sessions')
+      .set('Origin', ORIGIN)
+      .send(sessionBody());
+    const token = sessionRes.body.sessionToken as string;
+    const res = await request(app)
+      .get('/v1/widget/messages')
+      .set('Authorization', `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ messages: [], state: 'idle' });
+  });
 });

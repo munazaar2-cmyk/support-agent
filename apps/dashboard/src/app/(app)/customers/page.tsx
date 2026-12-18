@@ -25,6 +25,16 @@ export default async function CustomersPage({
       {canManage ? <CustomerImport /> : null}
 
       <Card className="mt-6">
+        <h2 className="mb-1 text-sm font-semibold">How identity works</h2>
+        <p className="text-sm text-muted">
+          The agent only sees account facts for customers it can verify — usually by matching the email
+          on their message to a record here. Unverified visitors can still get help from your docs, but
+          the agent will not look up accounts, propose refunds or change plans for them; it will ask them
+          to verify first or hand off to your team.
+        </p>
+      </Card>
+
+      <Card className="mt-6">
         <form method="get" action="/customers" className="mb-3 flex gap-2">
           <input
             name="q"
@@ -40,6 +50,7 @@ export default async function CustomersPage({
         {customers.length === 0 ? (
           <EmptyState>No customers found.</EmptyState>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-muted">
@@ -48,6 +59,9 @@ export default async function CustomersPage({
                 <th>Name</th>
                 <th>Plan</th>
                 <th>Status</th>
+                <th>Paid</th>
+                <th>Since pay</th>
+                <th>Refunds</th>
                 <th>Updated</th>
                 {canManage ? <th /> : null}
               </tr>
@@ -58,6 +72,7 @@ export default async function CustomersPage({
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </>

@@ -373,3 +373,56 @@ export {
   compareValues,
   evaluateCondition,
 };
+
+/**
+ * Per-check report of the immutable hard limits, for display in the
+ * dashboard. Uses only the facts the limits actually read, so callers do
+ * not need a full PolicyFacts record.
+ */
+export const HardLimitFactsSchema = z.object({
+  subscriptionStatus: z.string().min(1),
+  amountPaidCents: z.number().int().nonnegative(),
+  priorRefundCount: z.number().int().nonnegative(),
+});
+export type HardLimitFacts = z.infer<typeof HardLimitFactsSchema>;
+
+export const HardLimitRequestSchema = z.object({
+  actionType: PolicyRequestSchema.shape.actionType,
+  amountCents: z.number().int().nullable(),
+});
+export type HardLimitRequest = z.infer<typeof HardLimitRequestSchema>;
+
+export const HardLimitCheckItemSchema = z.object({
+  label: z.string(),
+  passed: z.boolean(),
+});
+export type HardLimitCheckItem = z.infer<typeof HardLimitCheckItemSchema>;
+
+export function hardLimitChecks(
+  facts: HardLimitFacts,
+  request: HardLimitRequest,
+): HardLimitCheckItem[] {
+  const f = HardLimitFactsSchema.parse(facts);
+  const r = HardLimitRequestSchema.parse(request);
+  const checks: HardLimitCheckItem[] = [
+    {
+      label: 'Amount is not negative',
+      passed: r.amountCents === null || r.amountCents >= 0,
+    },
+    {
+      label: 'Subscription is not cancelled',
+      passed: f.subscriptionStatus.toLowerCase() !== 'cancelled',
+    },
+  ];
+  if (r.actionType === 'refund') {
+    checks.push(
+      { label: 'Refund amount is set', passed: r.amountCents !== null },
+      { label: 'No prior refund in this window', passed: f.priorRefundCount === 0 },
+      {
+        label: 'Refund does not exceed amount paid',
+        passed: r.amountCents !== null && r.amountCents <= f.amountPaidCents,
+      },
+    );
+  }
+  return checks;
+}

@@ -9,6 +9,7 @@ import {
   evaluatePolicy,
   PolicyFactsSchema,
   PolicyRuleSchema,
+  verifyProposal,
   TicketTagSchema,
   type Permission,
 } from '@support-agent/core';
@@ -23,9 +24,13 @@ import {
   createApiKey,
   createDraftPolicy,
   createSupportToolRegistry,
+  csvHeaderColumns,
+  CUSTOMER_IMPORT_FIELDS,
+  DbAccountProvider,
   editProposedAction,
   enqueueJob,
   FakeEmbedder,
+  getPolicyRules,
   GeminiEmbedder,
   hashDocument,
   ingestDocument,
@@ -34,6 +39,7 @@ import {
   markActionDone,
   parseCustomerFile,
   previewCustomerImport,
+  suggestColumnMapping,
   rejectAction,
   rejectReply,
   removeMember,
@@ -41,13 +47,18 @@ import {
   revokeApiKey,
   rotateInboundSecret,
   rotateWidgetSecret,
+  deleteDocument,
+  reingestDocumentUrl,
   searchDocuments,
   setAutonomyMode,
   setTicketStatus,
   setTicketTag,
+  queueHumanReply,
   updateChannelSettings,
   updateCustomerRecord,
   updateMemberRole,
+  updateTenantName,
+  updateTenantWebsite,
   updatePendingReplyBody,
   appendManualReply,
   withTenant,
@@ -166,6 +177,49 @@ export async function rejectReplyAction(outboundId: string, reason: string): Pro
   }
 }
 
+export async function batchDecideApprovalsAction(
+  items: { id: string; kind: 'action' | 'reply' }[],
+  decision: 'approve' | 'reject',
+  reason?: string,
+): Promise<ActionResult> {
+  try {
+    const c = await ctx('approvals.decide');
+    const note = reason?.trim() ?? '';
+    if (decision === 'reject' && note === '') {
+      return { ok: false, message: 'A reason is required to reject.' };
+    }
+    let approved = 0;
+    let rejected = 0;
+    const failed: string[] = [];
+    for (const item of items) {
+      const result =
+        item.kind === 'action'
+          ? decision === 'approve'
+            ? await approveActionManual(c.tenantId, item.id, actorEmail(c))
+            : await rejectAction(c.tenantId, item.id, actorEmail(c), note)
+          : decision === 'approve'
+            ? { ok: await approveReply(c.tenantId, item.id, c.user.id) }
+            : { ok: await rejectReply(c.tenantId, item.id, actorEmail(c), note) };
+      if (!result.ok) {
+        failed.push(item.id);
+      } else if (decision === 'approve') {
+        approved += 1;
+      } else {
+        rejected += 1;
+      }
+    }
+    refresh();
+    const done = decision === 'approve' ? approved : rejected;
+    const verb = decision === 'approve' ? 'Approved' : 'Rejected';
+    const base = `${verb} ${done} of ${items.length}.`;
+    return failed.length === 0
+      ? { ok: true, message: base }
+      : { ok: true, message: `${base} ${failed.length} could not be decided (no longer pending?).` };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
 export async function editReplyAction(outboundId: string, body: string): Promise<ActionResult> {
   try {
     const c = await ctx('approvals.decide');
@@ -211,6 +265,19 @@ export async function addTicketNoteAction(ticketId: string, body: string): Promi
     const id = await appendManualReply(c.tenantId, ticketId, body, actorEmail(c));
     refresh();
     return id ? { ok: true } : { ok: false, message: 'Ticket not found.' };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function sendTicketReplyAction(ticketId: string, body: string): Promise<ActionResult> {
+  try {
+    const c = await ctx('tickets.write');
+    const result = await queueHumanReply(c.tenantId, ticketId, body, actorEmail(c));
+    refresh();
+    return result.ok
+      ? { ok: true, message: 'Reply queued for delivery.' }
+      : { ok: false, message: result.message };
   } catch (error) {
     return fail(error);
   }
@@ -299,6 +366,85 @@ export async function activatePolicyFormAction(formData: FormData): Promise<void
   const policyId = z.string().uuid().parse(formData.get('policyId'));
   await activatePolicy(c.tenantId, policyId);
   refresh();
+}
+
+export async function restorePolicyVersionFormAction(formData: FormData): Promise<void> {
+  const c = await ctx('policy.edit');
+  const policyId = z.string().uuid().parse(formData.get('policyId'));
+  const ruleViews = await getPolicyRules(c.tenantId, policyId);
+  const rules = z.array(PolicyRuleSchema).min(1).parse(
+    ruleViews.map(r => ({
+      id: r.id,
+      priority: r.priority,
+      conditions: r.conditions,
+      outcome: r.outcome,
+      retentionOffers: r.retentionOffers,
+      sourceLine: r.sourceLine,
+    })),
+  );
+  const existing = await listPolicies(c.tenantId);
+  const nextVersion = Math.max(0, ...existing.map(p => p.version)) + 1;
+  await createDraftPolicy(c.tenantId, { version: nextVersion, rules });
+  refresh();
+}
+
+const PolicyTestInputSchema = z.object({
+  customerRef: z.string().min(1).max(500).nullable(),
+  policyId: z.string().uuid(),
+  actionType: ActionTypeSchema,
+  amountCents: z.number().int().nonnegative().nullable(),
+  reason: z.string().min(1).max(2000),
+});
+
+export async function testPolicyScenarioAction(input: unknown): Promise<ActionResult> {
+  try {
+    const c = await ctx('policy.read');
+    const parsed = PolicyTestInputSchema.parse(input);
+    let facts: z.infer<typeof PolicyFactsSchema>;
+    if (parsed.customerRef !== null) {
+      const provider = new DbAccountProvider({ tenantId: c.tenantId });
+      try {
+        facts = await provider.getAccount(parsed.customerRef);
+      } catch {
+        return { ok: false, message: 'No customer record matches that reference.' };
+      }
+    } else {
+      facts = PolicyFactsSchema.parse({
+        planName: 'pro',
+        amountPaidCents: 9900,
+        daysSincePayment: 10,
+        usageLevel: 'low',
+        priorRefundCount: 0,
+        subscriptionStatus: 'active',
+        retentionOfferState: 'none',
+      });
+    }
+    const ruleViews = await getPolicyRules(c.tenantId, parsed.policyId);
+    const rules = z.array(PolicyRuleSchema).parse(
+      ruleViews.map(r => ({
+        id: r.id,
+        priority: r.priority,
+        conditions: r.conditions,
+        outcome: r.outcome,
+        retentionOffers: r.retentionOffers,
+        sourceLine: r.sourceLine,
+      })),
+    );
+    const verification = verifyProposal(
+      {
+        actionType: parsed.actionType,
+        amountCents: parsed.amountCents,
+        reason: parsed.reason,
+      },
+      facts,
+      rules,
+    );
+    const winningSourceLine =
+      rules.find(r => r.id === verification.decision.winningRule)?.sourceLine ?? null;
+    return { ok: true, data: { ...verification, winningSourceLine } };
+  } catch {
+    return { ok: false, message: 'Invalid policy test input.' };
+  }
 }
 
 export async function testPolicyAction(
@@ -408,6 +554,30 @@ export async function uploadDocFilesAction(formData: FormData): Promise<ActionRe
   }
 }
 
+export async function deleteDocAction(documentId: string): Promise<ActionResult> {
+  try {
+    const c = await ctx('docs.manage');
+    const ok = await deleteDocument(c.tenantId, documentId);
+    refresh();
+    return ok ? { ok: true, message: 'Document deleted.' } : { ok: false, message: 'Document not found.' };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function reingestDocAction(documentId: string): Promise<ActionResult> {
+  try {
+    const c = await ctx('docs.manage');
+    const result = await reingestDocumentUrl(c.tenantId, documentId);
+    refresh();
+    return result.ok
+      ? { ok: true, message: 'Re-ingestion queued.' }
+      : { ok: false, message: result.message };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
 export async function testDocSearchAction(query: string): Promise<ActionResult> {
   try {
     const c = await ctx('docs.read');
@@ -432,10 +602,43 @@ export async function testDocSearchAction(query: string): Promise<ActionResult> 
 
 // ---------- Customers ----------
 
-export async function previewCustomersCsvAction(csv: string): Promise<ActionResult> {
+export async function detectCustomerColumnsAction(
+  csv: string,
+): Promise<ActionResult> {
+  try {
+    await ctx('customers.manage');
+    const trimmed = csv.trim();
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      return {
+        ok: false,
+        message: 'JSON imports already use our field names — click Preview directly.',
+      };
+    }
+    const columns = csvHeaderColumns(csv);
+    if (columns.length === 0) {
+      return { ok: false, message: 'No header row found — paste CSV with a header line.' };
+    }
+    return {
+      ok: true,
+      data: {
+        columns,
+        suggested: suggestColumnMapping(columns),
+        fields: CUSTOMER_IMPORT_FIELDS,
+        required: ['customer_ref', 'plan_name', 'subscription_status', 'amount_paid_cents'],
+      },
+    };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function previewCustomersCsvAction(
+  csv: string,
+  mapping?: Record<string, string>,
+): Promise<ActionResult> {
   try {
     const c = await ctx('customers.manage');
-    const parsed = parseCustomerFile('customers.csv', csv);
+    const parsed = parseCustomerFile('customers.csv', csv, [], mapping ?? {});
     const plan = await previewCustomerImport(c.tenantId, parsed.records);
     const issues = parsed.issues.slice(0, 20).map(i => ({
       row: i.row,
@@ -458,10 +661,13 @@ export async function previewCustomersCsvAction(csv: string): Promise<ActionResu
   }
 }
 
-export async function applyCustomersCsvAction(csv: string): Promise<ActionResult> {
+export async function applyCustomersCsvAction(
+  csv: string,
+  mapping?: Record<string, string>,
+): Promise<ActionResult> {
   try {
     const c = await ctx('customers.manage');
-    const parsed = parseCustomerFile('customers.csv', csv);
+    const parsed = parseCustomerFile('customers.csv', csv, [], mapping ?? {});
     if (parsed.records.length === 0) {
       return { ok: false, message: 'No valid customer rows found.' };
     }
@@ -627,6 +833,40 @@ export async function addMemberAction(input: {
     });
     refresh();
     return { ok: true, data: member };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+// ---------- Settings ----------
+
+export async function updateCompanyProfileAction(input: {
+  name: string;
+  website: string;
+}): Promise<ActionResult> {
+  try {
+    const c = await ctx('channels.manage');
+    const name = z.string().trim().min(1).max(200).parse(input.name);
+    const website = z.string().trim().max(500).parse(input.website);
+    await updateTenantName(c.tenantId, name);
+    await updateTenantWebsite(c.tenantId, website);
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function updateSpendCapAction(dailyCapUsd: number | null): Promise<ActionResult> {
+  try {
+    const c = await ctx('channels.manage');
+    const micro =
+      dailyCapUsd === null
+        ? null
+        : Math.round(z.number().positive().max(10000).parse(dailyCapUsd) * 1_000_000);
+    const ok = await updateChannelSettings(c.tenantId, { dailyCostCapMicro: micro });
+    refresh();
+    return ok ? { ok: true } : { ok: false, message: 'Channels are not set up yet.' };
   } catch (error) {
     return fail(error);
   }

@@ -25,7 +25,7 @@ export default async function ActionLogPage({
         title="Action log"
         subtitle="Every proposed and executed account action, plus the raw audit trail."
       />
-      <div className="mb-4 flex gap-2 text-sm">
+      <div className="mb-4 flex flex-wrap gap-2 text-sm">
         <Link
           href="/actions"
           className={`rounded px-3 py-1.5 ${tab === 'actions' ? 'bg-accent text-accent-fg' : 'border border-line'}`}
@@ -73,7 +73,7 @@ async function ActionsTab({
 
   return (
     <Card>
-      <div className="mb-3 flex items-center gap-2 text-sm">
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted">Status:</span>
         {['', 'proposed', 'approved', 'executing', 'executed', 'rejected', 'failed'].map(s => (
           <Link
@@ -88,6 +88,7 @@ async function ActionsTab({
       {items.length === 0 ? (
         <EmptyState>No actions recorded yet.</EmptyState>
       ) : (
+        <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs text-muted">
@@ -144,6 +145,7 @@ async function ActionsTab({
             ))}
           </tbody>
         </table>
+        </div>
       )}
       {nextCursor ? (
         <Link
@@ -180,7 +182,7 @@ async function AuditTab({
     <>
       <AuditFilters actor={actor} event={event} />
       <Card>
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-muted">{entries.length} entries (max 200 shown)</p>
           {canExport ? (
             <a
@@ -194,6 +196,7 @@ async function AuditTab({
         {entries.length === 0 ? (
           <EmptyState>No audit entries match.</EmptyState>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-muted">
@@ -224,6 +227,7 @@ async function AuditTab({
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </>

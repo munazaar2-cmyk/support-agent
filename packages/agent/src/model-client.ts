@@ -158,6 +158,7 @@ const SYSTEM_INSTRUCTIONS = [
   'For how-to questions, search help documents and cite matching results. If evidence is insufficient, hand off.',
   'Answer greetings and messages that need no account or documentation data directly, without calling tools.',
   'Only call the tools that are actually needed; do not call account tools for anonymous visitors.',
+  'When a customer asks for an account action (refund, plan change, cancellation, password reset) and you cannot verify their identity, do not improvise an answer: ask them to confirm the email on their account via needs_clarification, or hand off with a clear reason. Never promise an action you cannot verify or execute.',
   'Return the final decision as one JSON object with kind, reply, confidence, citations, tag, and reason.',
 ].join(' ');
 

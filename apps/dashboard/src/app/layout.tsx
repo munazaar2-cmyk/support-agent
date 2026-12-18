@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
+import '@fontsource-variable/fraunces';
+import '@fontsource-variable/inter';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Support Agent',
-  description: 'Support agent dashboard',
+  title: 'Quillion Agents',
+  description: 'AI support agent dashboard',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -3,6 +3,7 @@ export {
   AccessRequestSchema,
   AccessRequestStatusSchema,
   acceptInvite,
+  acceptInviteWithPassword,
   generateInviteToken,
   getInviteByTokenHash,
   countCustomers,
@@ -10,6 +11,7 @@ export {
   getTenantProfile,
   getTenantLaunchStatus,
   updateTenantName,
+  updateTenantWebsite,
   hashInviteToken,
   INVITE_TTL_MS,
   isPlatformAdmin,
@@ -25,6 +27,7 @@ export {
   type GeneratedInvite,
   type InviteInfo,
   type LaunchStatus,
+  type TenantProfile,
   type ReviewAccessRequestInput,
 } from './onboarding.ts';
 export { checkConnection, resetPool, resolveTicketTenant, withSystemClient, withTenant } from './pool.ts';
@@ -116,10 +119,13 @@ export {
 } from './customers.ts';
 export {
   applyCustomerImport,
+  csvHeaderColumns,
+  CUSTOMER_IMPORT_FIELDS,
   MAX_IMPORT_FILE_BYTES,
   MAX_IMPORT_ROWS,
   parseCustomerFile,
   previewCustomerImport,
+  suggestColumnMapping,
   type ImportCounts,
   type ImportIssue,
   type ImportPlan,
@@ -199,6 +205,7 @@ export {
   editProposedAction,
   getActionDetail,
   listPendingApprovals,
+  listPendingRepliesForTicket,
   markActionDone,
   rejectAction,
   rejectReply,
@@ -209,6 +216,7 @@ export {
   type ActionEdit,
   type ActionMutationResult,
   type PendingApprovalItem,
+  type PendingReply,
 } from './dashboard.ts';
 export {
   appendManualReply,
@@ -229,6 +237,7 @@ export {
   listCustomers,
   listDocuments,
   listPolicies,
+  listRecentIngestJobs,
   listRunToolCalls,
   countTicketsByStatus,
   listTickets,
@@ -250,6 +259,7 @@ export {
   type ChannelSettingsUpdate,
   type CustomerListItem,
   type DocumentSummary,
+  type IngestJobSummary,
   type PolicyRuleView,
   type PolicySummary,
   type RunSummary,
@@ -259,5 +269,10 @@ export {
   type TicketListFilter,
   type TicketStatusCounts,
   type TicketMessage,
+  getTodayOverview,
+  queueHumanReply,
+  deleteDocument,
+  reingestDocumentUrl,
+  type TodayOverview,
   type ToolCallRecord,
 } from './dashboard-reads.ts';

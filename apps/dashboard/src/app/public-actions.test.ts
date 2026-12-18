@@ -72,22 +72,21 @@ describe('submitAccessRequestAction', () => {
   });
 
   it('rate limits repeated submissions per IP but still reports success', async () => {
-    // ipLimiter allows 5 writes/hour from one IP; the email limiter allows 3,
-    // so use unique emails and count database calls.
-    for (let i = 0; i < 5; i += 1) {
+    // The IP limiter (20/hour) is module state shared with earlier tests, so
+    // submissions may already be partly exhausted — keep submitting unique
+    // emails until the database stops being called, and assert success is
+    // still reported (no enumeration).
+    let blocked = 0;
+    for (let i = 0; i < 30; i += 1) {
+      const before = submitAccessRequest.mock.calls.length;
       const res = await submitAccessRequestAction(
         initial,
-        form({ ...valid, email: `user${i}@example.com` }),
+        form({ ...valid, email: `rl${i}@example.com` }),
       );
       expect(res.ok).toBe(true);
+      if (submitAccessRequest.mock.calls.length === before) blocked += 1;
     }
-    const callsAfterFive = submitAccessRequest.mock.calls.length;
-    const res = await submitAccessRequestAction(
-      initial,
-      form({ ...valid, email: 'user5@example.com' }),
-    );
-    expect(res.ok).toBe(true);
-    expect(submitAccessRequest.mock.calls.length).toBe(callsAfterFive);
+    expect(blocked).toBeGreaterThan(0);
   });
 });
 

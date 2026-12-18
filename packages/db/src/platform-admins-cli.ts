@@ -3,7 +3,7 @@ import { resetPool, withSystemClient } from './pool.ts';
 import { loadDbCliEnv } from './cli-env.ts';
 
 const USAGE =
-  'Usage: pnpm platform-admins:add --email <email> --user-id <uuid> | ' +
+  'Usage: pnpm platform-admins:add --email <email> [--user-id <uuid>] | ' +
   'pnpm platform-admins:list | pnpm platform-admins:remove --user-id <uuid>';
 
 type Command = 'add' | 'list' | 'remove';
@@ -40,7 +40,7 @@ function parseArgs(argv: readonly string[]): {
       throw new Error(USAGE);
     }
   }
-  if (command === 'add' && (!parsed.email || !parsed.userId)) {
+  if (command === 'add' && !parsed.email) {
     throw new Error(USAGE);
   }
   if (command === 'remove' && !parsed.userId) {
@@ -56,19 +56,32 @@ async function main(): Promise<void> {
     await withSystemClient(async client => {
       if (args.command === 'add') {
         const user = await client.query<{ id: string; email: string }>(
-          'SELECT id, email FROM auth.users WHERE id = $1',
-          [args.userId],
+          args.userId
+            ? 'SELECT id, email FROM auth.users WHERE id = $1'
+            : 'SELECT id, email FROM auth.users WHERE lower(email) = lower($1)',
+          [args.userId ?? args.email],
         );
         if (user.rows.length === 0) {
-          throw new Error(`No auth user with id ${args.userId}.`);
+          throw new Error(
+            args.userId
+              ? `No auth user with id ${args.userId}.`
+              : `No auth user with email ${args.email}. Run pnpm users:create first.`,
+          );
+        }
+        if (user.rows.length > 1) {
+          throw new Error(`Multiple auth users match ${args.email}; pass --user-id.`);
+        }
+        const resolved = user.rows[0];
+        if (!resolved) {
+          throw new Error('Auth user lookup returned no row.');
         }
         await client.query(
           `INSERT INTO app.platform_admins (user_id, email)
            VALUES ($1, $2)
            ON CONFLICT (user_id) DO UPDATE SET email = EXCLUDED.email`,
-          [args.userId, args.email ?? user.rows[0]?.email],
+          [resolved.id, args.email ?? resolved.email],
         );
-        console.log(`Platform admin added: ${args.email} (${args.userId})`);
+        console.log(`Platform admin added: ${args.email} (${resolved.id})`);
         return;
       }
       if (args.command === 'remove') {
