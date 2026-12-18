@@ -13,14 +13,16 @@ export function ChannelForms({
   channel,
   canManage,
   emailConfigured,
+  apiBaseUrl,
 }: {
   channel: ChannelDashboardView;
   canManage: boolean;
   emailConfigured: boolean;
+  apiBaseUrl: string | null;
 }) {
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <div className="min-w-0"><WidgetCard channel={channel} canManage={canManage} /></div>
+      <div className="min-w-0"><WidgetCard channel={channel} canManage={canManage} apiBaseUrl={apiBaseUrl} /></div>
       <div className="min-w-0"><EmailCard channel={channel} canManage={canManage} emailConfigured={emailConfigured} /></div>
     </div>
   );
@@ -43,9 +45,11 @@ function useAction() {
 function WidgetCard({
   channel,
   canManage,
+  apiBaseUrl,
 }: {
   channel: ChannelDashboardView;
   canManage: boolean;
+  apiBaseUrl: string | null;
 }) {
   const { pending, message, run } = useAction();
   const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
@@ -56,7 +60,8 @@ function WidgetCard({
     welcomeMessage: channel.widgetWelcomeMessage ?? '',
   });
 
-  const snippet = `<script src="https://<your-api-host>/widget.js" data-key="${channel.publicKey ?? ''}" async></script>`;
+  const apiHost = (apiBaseUrl ?? 'https://<your-api-host>').replace(/\/+$/, '');
+  const snippet = `<script src="${apiHost}/widget.js" data-key="${channel.publicKey ?? ''}" async></script>`;
   const previewColor = /^#[0-9a-fA-F]{6}$/.test(widgetForm.themeColor) ? widgetForm.themeColor : '#4f46e5';
   const previewTitle = widgetForm.title.trim() === '' ? 'Support' : widgetForm.title.trim();
   const previewWelcome =

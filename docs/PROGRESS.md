@@ -178,3 +178,12 @@ Full 14-page dashboard spec implemented and verified in a real browser (Playwrig
   - CSV column mapping: `suggestColumnMapping`/`csvHeaderColumns` + `-` drop-alias in `parseCustomerCsv`; Customers import has "Read columns" → per-column field mapping UI → preview/apply; 3 new unit tests.
   - Docs live ingestion: `listRecentIngestJobs` + `IngestStatus` card on /docs showing queued/running/done/failed with auto-refresh while active.
   - Held-reply edit-and-send on ticket detail: `listPendingRepliesForTicket` + `HeldReplies` card (edit textarea, Save & send, reject with reason); e2e inserted a pending reply, edited, sent, card cleared.
+
+## Public widget fix + foreign-origin embed e2e
+
+- Root cause of "public widget hands off every message": `DEFAULT_MAX_TOKENS` in `packages/agent/src/runner.ts` was 12,000 — a normal search→policy→propose flow on a ticket with history exceeded it, tripping `token_limit_reached` handoff on every message. Raised to 120,000 (runaway-loop guard only; daily spend cap is the cost control).
+- Draft workspace: API already returns a clear "not available yet" session error instead of silently handing off — verified in `apps/api/src/widget-api.ts` session path.
+- Channels embed snippet now uses `PUBLIC_API_URL` (new optional env, `.env.example` updated) so the pasted `<script src>` points at the real API origin.
+- NEW `e2e/tests/widget-embed.spec.ts`: seeds a complete live workspace in the target DB (`createEmbedTenant` in `e2e/helpers/db.ts` — tenant + owner membership + widget channel + active policy + verified customer), ingests real docs via `docs-ingest-cli.ts --live`, reads the embed snippet VERBATIM from the Channels page in a real browser, serves it from a different origin (`localhost:4173`), and chats as a visitor: greeting, cited how-to (1 citation on the run), verified refund → holding message + `proposed` approval. Passing run (Docker `support_agent_test` DB): 36.5s test / 49.7s total.
+- tsx is spawned via `node .../tsx/dist/cli.mjs` in the spec — `pnpm.cmd`/`.cmd` shims fail with `spawn EINVAL` on Windows Node >= 20.12.
+- Gates: typecheck, lint clean; runner tests 41/41.

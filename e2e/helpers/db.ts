@@ -1,7 +1,7 @@
 import { config as loadEnv } from 'dotenv';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createDecipheriv, createHmac } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import { Client } from 'pg';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -240,6 +240,117 @@ export async function insertHeldReply(
 export async function deleteOutboundMessage(id: string): Promise<void> {
   const c = await db();
   await c.query(`DELETE FROM app.outbound_messages WHERE id = $1`, [id]);
+}
+
+/** Encrypts a channel secret in the same AES-256-GCM layout as channels.ts. */
+function encryptChannelSecret(plaintext: string): Buffer {
+  const keyB64 = process.env.APP_ENCRYPTION_KEY;
+  if (!keyB64) throw new Error('APP_ENCRYPTION_KEY is required for e2e helpers.');
+  const key = Buffer.from(keyB64, 'base64');
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), encrypted]);
+}
+
+export interface EmbedTenant {
+  tenantId: string;
+  tenantName: string;
+  publicKey: string;
+  widgetSecret: string;
+}
+
+const EMBED_POLICY_RULES = [
+  { priority: 100, conditions: [{ field: 'actionType', operator: 'eq', value: 'refund' }, { field: 'usageLevel', operator: 'eq', value: 'high' }], outcome: 'deny', retentionOffers: [], sourceLine: 'Refunds are not available when account usage is high.' },
+  { priority: 90, conditions: [{ field: 'actionType', operator: 'eq', value: 'refund' }, { field: 'daysSincePayment', operator: 'gt', value: 14 }], outcome: 'deny', retentionOffers: [], sourceLine: 'Refund requests must be made within 14 days of payment.' },
+  { priority: 70, conditions: [{ field: 'actionType', operator: 'eq', value: 'refund' }, { field: 'daysSincePayment', operator: 'lte', value: 14 }], outcome: 'allow', retentionOffers: [], sourceLine: 'Refund requests must be made within 14 days of payment.' },
+  { priority: -1, conditions: [], outcome: 'needs_human', retentionOffers: [], sourceLine: 'Requests not covered by this policy require human review.' },
+];
+
+/**
+ * Creates a complete live workspace for widget-embed e2e: tenant, owner
+ * membership, widget channel (key + encrypted secret + allowed origins),
+ * auto_send_answers on, an active policy, and one customer. Docs are added
+ * separately by running `pnpm docs:ingest` against the same database.
+ */
+export async function createEmbedTenant(input: {
+  name: string;
+  ownerUserId: string;
+  ownerEmail: string;
+  allowedOrigins: string[];
+}): Promise<EmbedTenant> {
+  const c = await db();
+  const tenantName = `${input.name} ${Date.now()}`;
+  const tenant = await c.query<{ id: string }>(
+    `INSERT INTO app.tenants (name, plan, launch_status) VALUES ($1, 'launch', 'live') RETURNING id`,
+    [tenantName],
+  );
+  const tenantId = tenant.rows[0]?.id;
+  if (!tenantId) throw new Error('createEmbedTenant: tenant insert failed');
+
+  await c.query(
+    `INSERT INTO app.tenant_members (tenant_id, user_id, email, role) VALUES ($1, $2, $3, 'owner')`,
+    [tenantId, input.ownerUserId, input.ownerEmail],
+  );
+
+  const publicKey = `wk_${randomBytes(18).toString('base64url').slice(0, 24)}`;
+  const widgetSecret = randomBytes(32).toString('base64url');
+  const inboundToken = randomBytes(24).toString('base64url');
+  const inboundSecret = randomBytes(24).toString('base64url');
+  await c.query(
+    `INSERT INTO app.tenant_channels
+       (tenant_id, widget_public_key, widget_secret_hash, widget_secret_enc,
+        allowed_origins, inbound_email_token, inbound_email_secret_hash,
+        auto_send_answers, settings)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, true, '{}'::jsonb)`,
+    [
+      tenantId,
+      publicKey,
+      createHash('sha256').update(widgetSecret).digest(),
+      encryptChannelSecret(widgetSecret),
+      input.allowedOrigins,
+      inboundToken,
+      createHash('sha256').update(inboundSecret).digest(),
+    ],
+  );
+
+  const policy = await c.query<{ id: string }>(
+    `INSERT INTO app.policies (tenant_id, version, status) VALUES ($1, 1, 'active') RETURNING id`,
+    [tenantId],
+  );
+  const policyId = policy.rows[0]?.id;
+  if (!policyId) throw new Error('createEmbedTenant: policy insert failed');
+  for (const rule of EMBED_POLICY_RULES) {
+    await c.query(
+      `INSERT INTO app.policy_rules (policy_id, priority, conditions, outcome, retention_offers, source_line)
+       VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6)`,
+      [
+        policyId,
+        rule.priority,
+        JSON.stringify(rule.conditions),
+        rule.outcome,
+        JSON.stringify(rule.retentionOffers),
+        rule.sourceLine,
+      ],
+    );
+  }
+
+  await ensureCustomer(tenantId, {
+    customerRef: 'embed-verified',
+    email: 'embed-verified@example.com',
+    displayName: 'Embed Verified Customer',
+    planName: 'pro',
+    amountPaidCents: 9900,
+  });
+  await setAutonomy(tenantId, 'refund', 'approve');
+
+  return { tenantId, tenantName, publicKey, widgetSecret };
+}
+
+/** Removes a tenant and everything cascading from it (e2e cleanup). */
+export async function deleteTenant(tenantId: string): Promise<void> {
+  const c = await db();
+  await c.query(`DELETE FROM app.tenants WHERE id = $1`, [tenantId]);
 }
 
 /** Waits until predicate returns true or timeout (worker runs are async). */

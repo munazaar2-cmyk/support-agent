@@ -1,5 +1,6 @@
 import { getChannelDashboard, getTenantProfile } from '@support-agent/db';
 import { requireSession } from '../../../lib/auth.ts';
+import { dashboardEnv } from '../../../lib/env.ts';
 import { Badge, Card, PageHeader } from '../../../components/ui.tsx';
 import { ChannelForms } from './channel-forms.tsx';
 import { LaunchPauseButton } from './launch-pause.tsx';
@@ -67,7 +68,12 @@ export default async function ChannelsPage() {
               </ul>
             </Card>
           </div>
-          <ChannelForms channel={channel} canManage={canManage} emailConfigured={emailConfigured} />
+          <ChannelForms
+            channel={channel}
+            canManage={canManage}
+            emailConfigured={emailConfigured}
+            apiBaseUrl={dashboardEnv().PUBLIC_API_URL ?? null}
+          />
         </>
       )}
     </>
