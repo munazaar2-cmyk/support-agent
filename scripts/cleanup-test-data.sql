@@ -14,15 +14,13 @@
 
 BEGIN;
 
--- Tenants created by tests/e2e (all "E2E Widgets ..." plus older dev tenants
--- f9effd05, 778cf55a, 666d4771 — uncomment the dev-tenant ids you want gone).
+-- Tenants created by tests/e2e: every "E2E Widgets ..." tenant, matched by
+-- name so new e2e runs are covered automatically. The demo tenant
+-- fc7b8cdc-6384-4b6d-8080-68093e38ac0d is named "Development tenant" and is
+-- NOT matched.
 CREATE TEMP TABLE _tenants (id uuid PRIMARY KEY);
-INSERT INTO _tenants (id) VALUES
-  ('c2ad94cc-a983-4298-a64d-c75642822632'), -- E2E Widgets Manual
-  ('88a1f2b5-40ea-418a-90de-b9f90f2971eb'), -- E2E Widgets 1797373732071
-  ('f889f75c-0ad6-422f-8381-53d78ce00979'), -- E2E Widgets 1797377381614
-  ('21d4fc26-270e-4d67-831c-c15bd3034c66'), -- E2E Widgets 1797377482012
-  ('c07e9e56-85cd-4fd2-b2d9-74d1d84843c8'); -- E2E Widgets 1797457297437
+INSERT INTO _tenants (id)
+SELECT id FROM app.tenants WHERE name LIKE 'E2E Widgets%';
 -- Optional older "Development tenant" rows (not the demo tenant fc7b8cdc):
 -- INSERT INTO _tenants (id) VALUES
 --   ('f9effd05-c4e8-4c16-a265-46bc84d58278'),
@@ -63,6 +61,7 @@ DELETE FROM app.access_requests
 WHERE email LIKE 'e2e-%@mailinator.com'
    OR email LIKE 'e2e-%@example.com'
    OR email LIKE 'probe-%@example.com'
+   OR email LIKE 'probe-%@mailinator.com'
    OR email LIKE 'devin-%@mailinator.com';
 
 -- 3. Platform admin flag + audit rows for deleted test users.

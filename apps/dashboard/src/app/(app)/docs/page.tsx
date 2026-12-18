@@ -1,9 +1,10 @@
-import { listDocuments, type DocumentSummary } from '@support-agent/db';
+import { listDocuments, listRecentIngestJobs, type DocumentSummary } from '@support-agent/db';
 import { requireSession } from '../../../lib/auth.ts';
 import { Badge, Card, EmptyState, PageHeader } from '../../../components/ui.tsx';
 import { formatDateTime } from '../../../lib/format.ts';
 import { DocsForms } from './docs-forms.tsx';
 import { DocRowActions } from './doc-row-actions.tsx';
+import { IngestStatus } from './ingest-status.tsx';
 
 function DocTable({
   documents,
@@ -60,6 +61,7 @@ function DocTable({
 export default async function DocsPage() {
   const ctx = await requireSession();
   const documents = await listDocuments(ctx.tenantId);
+  const ingestJobs = await listRecentIngestJobs(ctx.tenantId);
   const canManage = ctx.role === 'admin' || ctx.role === 'owner';
   const primary = documents.filter(d => d.kind === 'primary');
   const extra = documents.filter(d => d.kind === 'extra');
@@ -72,6 +74,7 @@ export default async function DocsPage() {
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
+          <IngestStatus jobs={ingestJobs} />
           <Card>
             <h2 className="mb-3 text-sm font-semibold">Documents</h2>
             {primary.length === 0 ? (

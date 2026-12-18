@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getTicketDetail, listRunToolCalls } from '@support-agent/db';
+import { getTicketDetail, listPendingRepliesForTicket, listRunToolCalls } from '@support-agent/db';
 import { requireSession } from '../../../../lib/auth.ts';
 import { Badge, Card, EmptyState, PageHeader, statusTone } from '../../../../components/ui.tsx';
 import { formatDateTime, formatMoney } from '../../../../lib/format.ts';
 import { MessageBody } from '../../../../components/message-body.tsx';
 import { TicketActions } from './ticket-actions.tsx';
+import { HeldReplies } from './held-replies.tsx';
 import { RunTrace } from './run-trace.tsx';
 import type { RunSummary } from '@support-agent/db';
 
@@ -58,6 +59,7 @@ export default async function TicketDetailPage({
       toolCalls: await listRunToolCalls(ctx.tenantId, run.id),
     })),
   );
+  const heldReplies = canWrite ? await listPendingRepliesForTicket(ctx.tenantId, id) : [];
 
   return (
     <>
@@ -183,6 +185,8 @@ export default async function TicketDetailPage({
               ← All tickets
             </Link>
           </Card>
+
+          {heldReplies.length > 0 ? <HeldReplies replies={heldReplies} /> : null}
 
           {detail.actions.length > 0 ? (
             <Card>

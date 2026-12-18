@@ -223,6 +223,41 @@ export async function listPendingApprovals(
   });
 }
 
+export interface PendingReply {
+  id: string;
+  body: string;
+  channel: string;
+  createdAt: string;
+}
+
+export async function listPendingRepliesForTicket(
+  tenantId: string,
+  ticketId: string,
+): Promise<PendingReply[]> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  const validTicket = z.string().uuid().parse(ticketId);
+  return withTenant(validTenant, async client => {
+    const result = await client.query<{
+      id: string;
+      body: string;
+      channel: string;
+      created_at: string | Date;
+    }>(
+      `SELECT id, body, channel, created_at
+       FROM app.outbound_messages
+       WHERE tenant_id = $1 AND ticket_id = $2 AND status = 'pending_approval'
+       ORDER BY created_at`,
+      [validTenant, validTicket],
+    );
+    return result.rows.map(row => ({
+      id: row.id,
+      body: row.body,
+      channel: row.channel,
+      createdAt: toIso(row.created_at),
+    }));
+  });
+}
+
 export interface ActionDetail {
   action: {
     id: string;

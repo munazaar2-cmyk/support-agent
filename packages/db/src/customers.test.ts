@@ -7,6 +7,7 @@ import {
   parseCustomerFile,
   parseCustomerJson,
   planCustomerImport,
+  suggestColumnMapping,
 } from './customers-import.ts';
 
 const HEADER =
@@ -129,6 +130,54 @@ describe('parseCustomerFile', () => {
   it('dispatches on the file extension', () => {
     expect(parseCustomerFile('customers.json', '[]').issues).toEqual([]);
     expect(parseCustomerFile('customers.csv', `${HEADER}\n`).issues).toEqual([]);
+  });
+});
+
+describe('column mapping', () => {
+  const ALIAS_HEADER = 'id,Email,Plan,Status,Paid,Notes';
+  const ALIAS_ROW = 'c-9,casey@example.com,pro,active,9900,ignore me';
+
+  it('suggests canonical fields for common aliases', () => {
+    const suggested = suggestColumnMapping(ALIAS_HEADER.split(','));
+    expect(suggested).toMatchObject({
+      id: 'customer_ref',
+      Email: 'email',
+      Plan: 'plan_name',
+      Status: 'subscription_status',
+      Paid: 'amount_paid_cents',
+    });
+    expect(suggested.Notes).toBeUndefined();
+  });
+
+  it('imports rows through an explicit column mapping', () => {
+    const mapping = suggestColumnMapping(ALIAS_HEADER.split(','));
+    mapping.Notes = '-';
+    const parsed = parseCustomerCsv(
+      `${ALIAS_HEADER}\n${ALIAS_ROW}\n`,
+      [],
+      mapping,
+    );
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.records).toHaveLength(1);
+    expect(parsed.records[0]).toMatchObject({
+      customerRef: 'c-9',
+      email: 'casey@example.com',
+      planName: 'pro',
+      subscriptionStatus: 'active',
+      amountPaidCents: 9900,
+    });
+  });
+
+  it('reports required columns that no source column maps to', () => {
+    const parsed = parseCustomerCsv(
+      'id,Plan\nc-9,pro\n',
+      [],
+      { id: 'customer_ref', Plan: 'plan_name' },
+    );
+    expect(parsed.records).toHaveLength(0);
+    expect(parsed.issues[0]?.fields).toEqual(
+      expect.arrayContaining(['subscription_status', 'amount_paid_cents']),
+    );
   });
 });
 

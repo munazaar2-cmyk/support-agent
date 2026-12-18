@@ -874,6 +874,54 @@ export async function listDocuments(tenantId: string): Promise<DocumentSummary[]
   });
 }
 
+export const IngestJobSummarySchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['queued', 'running', 'done', 'failed']),
+  urls: z.array(z.string()),
+  docKind: z.string().nullable(),
+  lastError: z.string().nullable(),
+  createdAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+export type IngestJobSummary = z.infer<typeof IngestJobSummarySchema>;
+
+export async function listRecentIngestJobs(
+  tenantId: string,
+  limit = 10,
+): Promise<IngestJobSummary[]> {
+  const validTenant = TenantIdSchema.parse(tenantId);
+  return withTenant(validTenant, async client => {
+    const result = await client.query<{
+      id: string;
+      status: 'queued' | 'running' | 'done' | 'failed';
+      payload: { urls?: unknown; kind?: unknown };
+      last_error: string | null;
+      created_at: string | Date;
+      finished_at: string | Date | null;
+    }>(
+      `SELECT id, status, payload, last_error, created_at, finished_at
+       FROM app.jobs
+       WHERE tenant_id = $1 AND kind = 'ingest_docs'
+       ORDER BY created_at DESC
+       LIMIT $2`,
+      [validTenant, limit],
+    );
+    return result.rows.map(r =>
+      IngestJobSummarySchema.parse({
+        id: r.id,
+        status: r.status,
+        urls: Array.isArray(r.payload.urls)
+          ? r.payload.urls.filter((u): u is string => typeof u === 'string')
+          : [],
+        docKind: typeof r.payload.kind === 'string' ? r.payload.kind : null,
+        lastError: r.last_error,
+        createdAt: toIso(r.created_at),
+        finishedAt: r.finished_at === null ? null : toIso(r.finished_at),
+      }),
+    );
+  });
+}
+
 // --- Customers ---
 
 export const CustomerListItemSchema = z.object({

@@ -24,6 +24,8 @@ import {
   createApiKey,
   createDraftPolicy,
   createSupportToolRegistry,
+  csvHeaderColumns,
+  CUSTOMER_IMPORT_FIELDS,
   DbAccountProvider,
   editProposedAction,
   enqueueJob,
@@ -37,6 +39,7 @@ import {
   markActionDone,
   parseCustomerFile,
   previewCustomerImport,
+  suggestColumnMapping,
   rejectAction,
   rejectReply,
   removeMember,
@@ -169,6 +172,49 @@ export async function rejectReplyAction(outboundId: string, reason: string): Pro
     const ok = await rejectReply(c.tenantId, outboundId, actorEmail(c), reason);
     refresh();
     return ok ? { ok: true } : { ok: false, message: 'Reply is no longer pending.' };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function batchDecideApprovalsAction(
+  items: { id: string; kind: 'action' | 'reply' }[],
+  decision: 'approve' | 'reject',
+  reason?: string,
+): Promise<ActionResult> {
+  try {
+    const c = await ctx('approvals.decide');
+    const note = reason?.trim() ?? '';
+    if (decision === 'reject' && note === '') {
+      return { ok: false, message: 'A reason is required to reject.' };
+    }
+    let approved = 0;
+    let rejected = 0;
+    const failed: string[] = [];
+    for (const item of items) {
+      const result =
+        item.kind === 'action'
+          ? decision === 'approve'
+            ? await approveActionManual(c.tenantId, item.id, actorEmail(c))
+            : await rejectAction(c.tenantId, item.id, actorEmail(c), note)
+          : decision === 'approve'
+            ? { ok: await approveReply(c.tenantId, item.id, c.user.id) }
+            : { ok: await rejectReply(c.tenantId, item.id, actorEmail(c), note) };
+      if (!result.ok) {
+        failed.push(item.id);
+      } else if (decision === 'approve') {
+        approved += 1;
+      } else {
+        rejected += 1;
+      }
+    }
+    refresh();
+    const done = decision === 'approve' ? approved : rejected;
+    const verb = decision === 'approve' ? 'Approved' : 'Rejected';
+    const base = `${verb} ${done} of ${items.length}.`;
+    return failed.length === 0
+      ? { ok: true, message: base }
+      : { ok: true, message: `${base} ${failed.length} could not be decided (no longer pending?).` };
   } catch (error) {
     return fail(error);
   }
@@ -556,10 +602,43 @@ export async function testDocSearchAction(query: string): Promise<ActionResult> 
 
 // ---------- Customers ----------
 
-export async function previewCustomersCsvAction(csv: string): Promise<ActionResult> {
+export async function detectCustomerColumnsAction(
+  csv: string,
+): Promise<ActionResult> {
+  try {
+    await ctx('customers.manage');
+    const trimmed = csv.trim();
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      return {
+        ok: false,
+        message: 'JSON imports already use our field names — click Preview directly.',
+      };
+    }
+    const columns = csvHeaderColumns(csv);
+    if (columns.length === 0) {
+      return { ok: false, message: 'No header row found — paste CSV with a header line.' };
+    }
+    return {
+      ok: true,
+      data: {
+        columns,
+        suggested: suggestColumnMapping(columns),
+        fields: CUSTOMER_IMPORT_FIELDS,
+        required: ['customer_ref', 'plan_name', 'subscription_status', 'amount_paid_cents'],
+      },
+    };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function previewCustomersCsvAction(
+  csv: string,
+  mapping?: Record<string, string>,
+): Promise<ActionResult> {
   try {
     const c = await ctx('customers.manage');
-    const parsed = parseCustomerFile('customers.csv', csv);
+    const parsed = parseCustomerFile('customers.csv', csv, [], mapping ?? {});
     const plan = await previewCustomerImport(c.tenantId, parsed.records);
     const issues = parsed.issues.slice(0, 20).map(i => ({
       row: i.row,
@@ -582,10 +661,13 @@ export async function previewCustomersCsvAction(csv: string): Promise<ActionResu
   }
 }
 
-export async function applyCustomersCsvAction(csv: string): Promise<ActionResult> {
+export async function applyCustomersCsvAction(
+  csv: string,
+  mapping?: Record<string, string>,
+): Promise<ActionResult> {
   try {
     const c = await ctx('customers.manage');
-    const parsed = parseCustomerFile('customers.csv', csv);
+    const parsed = parseCustomerFile('customers.csv', csv, [], mapping ?? {});
     if (parsed.records.length === 0) {
       return { ok: false, message: 'No valid customer rows found.' };
     }

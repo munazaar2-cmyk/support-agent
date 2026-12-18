@@ -164,3 +164,17 @@ Full 14-page dashboard spec implemented and verified in a real browser (Playwrig
 - Setup wizard: reconciled to the spec's 5 steps (company → docs+customers+extra → policy test → test chat → channels+launch), resumable; onboarding e2e updated and passing.
 - New e2e specs: `pages.spec.ts` (all pages load + heading + no 360px overflow + desktop/mobile screenshots to git-ignored docs/screenshots/), `policy-check.spec.ts`, `widget-branding.spec.ts`. Full suite: 4/4 pass (~1.9m). `pnpm test` 677 tests green; typecheck/lint/build clean.
 - Mobile fix: `overflow-wrap: break-word` on body + PageHeader wrap — unbreakable tokens (emails, keys) no longer overflow at 360px.
+
+## Evidence pass + gap fixes (branch fix/everything)
+
+- Chatbot root cause (from earlier session, re-verified): "everything hands off" was caused by missing docs/embeddings for the demo tenant plus invite-created widget keys in a wrong format (migration 018) — both fixed earlier; this session re-proved end-to-end in a real browser.
+- NEW e2e `widget-chat.spec.ts` (in `pnpm test:e2e`): anonymous widget "hello" → greeting; "how do I reset my password?" → doc-grounded answer with 1 citation on the agent run; verified customer "I want a refund for my last payment" → holding message ("I've passed your request to our team…") + `proposed` refund action $99 visible on /approvals. Passing run: greeting/how-to/refund replies logged, 42s.
+- Auto-send proven in the same browser run: answers and the holding message reached the widget with no approval step while the account action stayed `proposed`; `auto_send_answers` defaults true (migration 017) with a per-tenant switch (`apps/worker/src/replies.ts`).
+- Invite-only inventory: landing `/` + request-access form (`app/page.tsx`, `components/landing/request-access-form.tsx`, `app/public-actions.ts`), `access_requests` table + narrow insert function (migration 015), platform-admin `/access-requests` page, `/invite/[token]` flow (`app/invite/[token]/*`), workspace creation via `accept_invite_with_password` (migration 019), SIGNUP_MODE invite_only default (`lib/signup-mode.ts`). No open sign-up remains.
+- Migrations on Supabase: `public.schema_migrations` shows ALL 20 migrations applied through `020_tenant_website.sql` (latest 2026-12-17). `pnpm db:migrate` dry-run lists all files because dry-run never connects to the DB — cosmetic, not a pending-migration signal.
+- Supabase test-data inventory refreshed (auth.users, tenants, access_requests, platform_admins, tenant_members) — `scripts/cleanup-test-data.sql` updated to match `E2E Widgets%` tenants by name (covers future runs) and `probe-%@mailinator.com`; still awaiting owner OK before running (destructive).
+- Gap fixes, all verified in real browser via new `e2e/tests/gap-fixes.spec.ts` (4/4 pass):
+  - Batch approvals: per-card checkboxes + "Select all shown" + batch approve/reject bar → `batchDecideApprovalsAction`; live run approved 3 pending items ("Approved 3 of 3").
+  - CSV column mapping: `suggestColumnMapping`/`csvHeaderColumns` + `-` drop-alias in `parseCustomerCsv`; Customers import has "Read columns" → per-column field mapping UI → preview/apply; 3 new unit tests.
+  - Docs live ingestion: `listRecentIngestJobs` + `IngestStatus` card on /docs showing queued/running/done/failed with auto-refresh while active.
+  - Held-reply edit-and-send on ticket detail: `listPendingRepliesForTicket` + `HeldReplies` card (edit textarea, Save & send, reject with reason); e2e inserted a pending reply, edited, sent, card cleared.

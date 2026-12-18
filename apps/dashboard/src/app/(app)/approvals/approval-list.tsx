@@ -7,6 +7,7 @@ import { formatMoney } from '../../../lib/format.ts';
 import {
   approveActionAction,
   approveReplyAction,
+  batchDecideApprovalsAction,
   editActionAction,
   editReplyAction,
   rejectActionAction,
@@ -28,7 +29,17 @@ function useAction() {
   return { pending, message, run };
 }
 
-function ActionCard({ item, canDecide }: { item: PendingApprovalItem; canDecide: boolean }) {
+function ActionCard({
+  item,
+  canDecide,
+  selected,
+  onToggle,
+}: {
+  item: PendingApprovalItem;
+  canDecide: boolean;
+  selected: boolean;
+  onToggle: (id: string, kind: 'action' | 'reply', checked: boolean) => void;
+}) {
   const { pending, message, run } = useAction();
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState(item.amountCents?.toString() ?? '');
@@ -67,13 +78,24 @@ function ActionCard({ item, canDecide }: { item: PendingApprovalItem; canDecide:
       className="outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <Link href={`/tickets/${item.ticketId}`} className="font-medium text-accent hover:underline">
-            {item.ticketSubject}
-          </Link>
-          <div className="text-xs text-muted">
-            {item.customerDisplayName ?? item.customerRef}
-            {item.customerDisplayName ? ` (${item.customerRef})` : ''}
+        <div className="flex items-start gap-2">
+          {canDecide ? (
+            <input
+              type="checkbox"
+              aria-label={`Select ${item.ticketSubject}`}
+              checked={selected}
+              onChange={e => onToggle(item.id, item.kind, e.target.checked)}
+              className="mt-1.5 h-4 w-4 accent-[var(--color-accent)]"
+            />
+          ) : null}
+          <div>
+            <Link href={`/tickets/${item.ticketId}`} className="font-medium text-accent hover:underline">
+              {item.ticketSubject}
+            </Link>
+            <div className="text-xs text-muted">
+              {item.customerDisplayName ?? item.customerRef}
+              {item.customerDisplayName ? ` (${item.customerRef})` : ''}
+            </div>
           </div>
         </div>
         <Badge tone={statusTone(item.status)}>{item.status}</Badge>
@@ -352,12 +374,53 @@ export function ApprovalList({
   canDecide: boolean;
 }) {
   const [tab, setTab] = useState<'actions' | 'replies'>('actions');
+  const [selected, setSelected] = useState<Map<string, 'action' | 'reply'>>(new Map());
+  const [batchPending, startBatch] = useTransition();
+  const [batchMessage, setBatchMessage] = useState<string | null>(null);
+  const [batchRejecting, setBatchRejecting] = useState(false);
+  const [batchReason, setBatchReason] = useState('');
+
   const actions = items.filter(i => i.kind === 'action');
   const replies = items.filter(i => i.kind === 'reply');
   const shown = tab === 'actions' ? actions : replies;
+  const shownKeys = shown.map(i => `${i.kind}:${i.id}`);
+  const allShownSelected = shownKeys.length > 0 && shownKeys.every(k => selected.has(k));
+
+  const toggle = (id: string, kind: 'action' | 'reply', checked: boolean) => {
+    setSelected(prev => {
+      const next = new Map(prev);
+      const key = `${kind}:${id}`;
+      if (checked) next.set(key, kind);
+      else next.delete(key);
+      return next;
+    });
+  };
+
+  const batch = (decision: 'approve' | 'reject') => {
+    const chosen = [...selected.entries()].map(([key, kind]) => ({
+      id: key.slice(key.indexOf(':') + 1),
+      kind,
+    }));
+    if (chosen.length === 0) return;
+    setBatchMessage(null);
+    startBatch(async () => {
+      const result = await batchDecideApprovalsAction(
+        chosen,
+        decision,
+        decision === 'reject' ? batchReason : undefined,
+      );
+      setBatchMessage(result.message ?? (result.ok ? 'Done.' : 'Failed.'));
+      if (result.ok) {
+        setSelected(new Map());
+        setBatchRejecting(false);
+        setBatchReason('');
+      }
+    });
+  };
+
   return (
     <div>
-      <div className="mb-4 flex gap-2" role="tablist">
+      <div className="mb-4 flex flex-wrap items-center gap-2" role="tablist">
         <button
           type="button"
           role="tab"
@@ -376,12 +439,87 @@ export function ApprovalList({
         >
           Replies ({replies.length})
         </button>
+        {canDecide && selected.size > 0 ? (
+          <div className="ml-auto flex flex-wrap items-center gap-2 rounded-lg border border-line bg-card px-3 py-1.5">
+            <span className="text-sm text-muted">{selected.size} selected</span>
+            <button
+              type="button"
+              disabled={batchPending}
+              onClick={() => batch('approve')}
+              className="rounded bg-accent px-3 py-1 text-sm font-medium text-accent-fg disabled:opacity-50"
+            >
+              Approve selected
+            </button>
+            <button
+              type="button"
+              disabled={batchPending}
+              onClick={() => setBatchRejecting(v => !v)}
+              className="rounded border border-danger/50 px-3 py-1 text-sm text-danger hover:bg-danger/10"
+            >
+              Reject selected
+            </button>
+            {batchRejecting ? (
+              <>
+                <input
+                  type="text"
+                  value={batchReason}
+                  onChange={e => setBatchReason(e.target.value)}
+                  placeholder="Reason (required)"
+                  aria-label="Batch reject reason"
+                  className="rounded border border-line bg-bg px-2 py-1 text-sm"
+                />
+                <button
+                  type="button"
+                  disabled={batchPending || batchReason.trim() === ''}
+                  onClick={() => batch('reject')}
+                  className="rounded bg-danger px-3 py-1 text-sm text-white disabled:opacity-50"
+                >
+                  Confirm
+                </button>
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </div>
+      {canDecide && shown.length > 0 ? (
+        <label className="mb-3 flex items-center gap-2 text-sm text-muted">
+          <input
+            type="checkbox"
+            checked={allShownSelected}
+            onChange={e => {
+              setSelected(prev => {
+                const next = new Map(prev);
+                for (const item of shown) {
+                  const key = `${item.kind}:${item.id}`;
+                  if (e.target.checked) next.set(key, item.kind);
+                  else next.delete(key);
+                }
+                return next;
+              });
+            }}
+            className="h-4 w-4 accent-[var(--color-accent)]"
+          />
+          Select all shown
+        </label>
+      ) : null}
+      {batchMessage ? (
+        <p role="status" className="mb-3 text-sm text-muted">
+          {batchMessage}
+        </p>
+      ) : null}
       <div className="space-y-4">
         {shown.length === 0 ? (
           <p className="text-sm text-muted">Nothing in this tab.</p>
         ) : (
-          shown.map(item => <ActionCard key={`${item.kind}-${item.id}`} item={item} canDecide={canDecide} />)
+          shown.map(item => (
+            <ActionCard
+              key={`${item.kind}-${item.id}`}
+              item={item}
+              canDecide={canDecide}
+              selected={selected.has(`${item.kind}:${item.id}`)}
+              onToggle={toggle}
+            />
+          ))
         )}
       </div>
     </div>

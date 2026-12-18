@@ -36,7 +36,10 @@ export function statusTone(status: string): keyof typeof badgeTones {
     case 'sent':
     case 'active':
     case 'completed':
+    case 'done':
       return 'green';
+    case 'queued':
+      return 'blue';
     case 'proposed':
     case 'pending_approval':
     case 'waiting_approval':
