@@ -59,10 +59,12 @@ const ProposalOutputSchema = z.object({
 
 const DEFAULT_MAX_STEPS = 8;
 // Cumulative token budget across all model calls in one run. This is a
-// runaway-loop guard, not a cost control (the daily spend cap handles that);
-// 12k was low enough that a normal search→policy→propose flow on a ticket
-// with history tripped it and force-handed-off every message.
-const DEFAULT_MAX_TOKENS = 120_000;
+// runaway-loop guard, not a cost control (the daily spend cap handles that).
+// Measured healthy runs: greeting ~1 call / ~1.5k tokens, how-to ~2 calls /
+// ~3-6k, refund proposal ~3-4 calls / ~6-15k. 30k leaves headroom for a
+// repair attempt while still catching loops; tool outputs are kept small
+// (3 search results, bounded policy JSON) so context stays lean.
+const DEFAULT_MAX_TOKENS = 30_000;
 
 // Account tools always fail for anonymous visitors (identity_unverified), so
 // offering them just burns a model round-trip. Hide them from the model;

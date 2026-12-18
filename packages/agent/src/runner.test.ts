@@ -483,6 +483,20 @@ describe('runAgent', () => {
     expect(result.decision.reason).toBe('no_confident_document_match');
   });
 
+  it('answers a greeting with exactly one model call and no tools', async () => {
+    // Regression: a simple greeting must not burn tokens on tool round-trips.
+    // The fake model only has one scripted response, so any second generate
+    // call would throw — and requests/invocations are asserted explicitly.
+    const harness = makeHarness(
+      makeTicket('hello'),
+      [textResponse(decision('answer'))],
+    );
+    const result = await harness.run;
+    expect(result.status).toBe('completed');
+    expect(harness.modelClient.requests).toHaveLength(1);
+    expect(harness.invocations).toHaveLength(0);
+  });
+
   it('hands off when confidence is below the configured threshold', async () => {
     const harness = makeHarness(
       makeTicket(),

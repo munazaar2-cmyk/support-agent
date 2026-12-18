@@ -65,7 +65,10 @@ export interface SearchDocumentResult {
 }
 
 export const documentSearchDefaults = {
-  limit: 5,
+  // Fewer, tighter results keep tool output (which is re-sent to the model
+  // on every subsequent step) small enough that a how-to run stays in the
+  // low-thousands-of-tokens range.
+  limit: 3,
   minimumScore: 0.55,
 } as const;
 
